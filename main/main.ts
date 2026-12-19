@@ -70,7 +70,9 @@ class ProxlyteApp {
   constructor() {
     app.name = "Proxlyte";
     if (process.platform === "win32") {
-      app.setAppUserModelId("com.nextspacey.proxlyte");
+      app.setAppUserModelId(
+        isProd ? "com.nextspacey.proxlyte" : "com.nextspacey.proxlyte.dev",
+      );
     }
     this.setupEnvironment();
     this.setupLock();
@@ -122,6 +124,9 @@ class ProxlyteApp {
       frame: false,
       show: false,
       transparent: true,
+      icon: isProd
+        ? path.join(app.getAppPath(), "resources", "icon.ico")
+        : path.join(process.cwd(), "resources", "icon.ico"),
       webPreferences: {
         preload: path.join(import.meta.dirname, "preload.js"),
       },
