@@ -2,6 +2,7 @@ import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
 import { useTunnelStore, Tunnel } from "../../store/tunnelStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { normalizeDomain, parsePort } from "../../../shared/tunnelValidation";
 import {
   Play,
   Square,
@@ -35,17 +36,23 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
     "5000",
   ];
 
-  const isRunning = tunnel.status === "running" || tunnel.status === "starting";
+  const isRunning = ["running", "starting", "reconnecting"].includes(tunnel.status);
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (tunnel.publicUrl) {
-      navigator.clipboard.writeText(tunnel.publicUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(tunnel.publicUrl);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch (error) {
+        console.error("Could not copy tunnel URL", error);
+      }
     }
   };
 
   const customDomains = settings.customDomains || [];
+  const validCustomDomain = Boolean(tunnel.baseDomain && customDomains.includes(tunnel.baseDomain) &&
+    normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join(".")));
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
 
@@ -73,7 +80,7 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
           <div className="flex-1 flex flex-col sm:flex-row items-start sm:items-center gap-3 min-w-0">
             {/* Live Badge */}
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-semibold shrink-0">
-              {tunnel.status === "starting" ? (
+              {tunnel.status !== "running" ? (
                 <div className="relative flex h-2 w-2">
                   <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -84,7 +91,9 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                 </div>
               )}
-              {tunnel.status === "starting"
+              {tunnel.status === "reconnecting"
+                ? "Reconnecting..."
+                : tunnel.status === "starting"
                 ? "Starting..."
                 : `Live on Port ${tunnel.port || "3000"}`}
             </div>
@@ -158,7 +167,7 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
           {/* === STOPPED STATE UI === */}
           {tunnel.status === "error" && (
             <div className="text-rose-400 text-xs mb-2 bg-rose-500/10 px-3 py-2 rounded-lg border border-rose-500/20">
-              Failed to start tunnel. Check configuration or logs.
+              {tunnel.error || "Failed to start tunnel. Check configuration or logs."}
             </div>
           )}
           <div className="flex-1 flex flex-col md:flex-row gap-4">
@@ -311,7 +320,8 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end mt-2 sm:mt-0">
             <button
               onClick={() => toggleTunnelStatus(tunnel.id)}
-              className="flex items-center justify-center gap-2 px-6 h-10 rounded-xl text-sm font-bold transition-all w-full sm:w-auto bg-black/5 dark:bg-white/5 text-(--text-main) border border-black/15 dark:border-white/10 hover:bg-black/10 dark:hover:bg-white/10 hover:border-emerald-500/30"
+              disabled={!parsePort(tunnel.port) || (tunnel.domainType === "custom" && (!validCustomDomain || !isAuthenticated))}
+              className="flex items-center justify-center gap-2 px-6 h-10 rounded-xl text-sm font-bold transition-all w-full sm:w-auto disabled:opacity-50 bg-black/5 dark:bg-white/5 text-(--text-main) border border-black/15 dark:border-white/10 hover:bg-black/10 dark:hover:bg-white/10 hover:border-emerald-500/30"
             >
               <Play size={14} fill="currentColor" />
               Publish

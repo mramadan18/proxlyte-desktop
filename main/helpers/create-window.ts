@@ -71,11 +71,12 @@ export const createWindow = (
   state = ensureVisibleOnSomeDisplay(restore())
 
   const win = new BrowserWindow({
-    ...state,
     ...options,
+    ...state,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       ...options.webPreferences,
     },
   })

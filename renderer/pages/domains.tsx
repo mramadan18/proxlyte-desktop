@@ -2,13 +2,14 @@ import Head from "next/head";
 import { Globe, Plus, Trash2 } from "lucide-react";
 import { useSettingsStore } from "../store/settingsStore";
 import { useState } from "react";
+import { normalizeDomain } from "../../shared/tunnelValidation";
 
 export default function DomainsPage() {
   const { settings, updateSetting } = useSettingsStore();
   const [newDomain, setNewDomain] = useState("");
 
   const handleAddDomain = () => {
-    const domain = newDomain.trim().toLowerCase();
+    const domain = normalizeDomain(newDomain);
     if (domain && !settings.customDomains?.includes(domain)) {
       updateSetting("customDomains", [...(settings.customDomains || []), domain]);
       setNewDomain("");
@@ -64,7 +65,7 @@ export default function DomainsPage() {
             />
             <button
               onClick={handleAddDomain}
-              disabled={!newDomain.trim()}
+              disabled={!normalizeDomain(newDomain)}
               className="flex items-center gap-2 px-6 rounded-xl text-sm font-bold transition-all h-10 bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] disabled:opacity-50 disabled:cursor-not-allowed border border-emerald-500/20 shrink-0 cursor-pointer"
             >
               <Plus size={16} />

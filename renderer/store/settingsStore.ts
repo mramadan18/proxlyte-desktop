@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { Bell, Zap, RotateCcw, Minimize2, EyeOff } from "lucide-react";
+import { Bell, Zap, RotateCcw, Minimize2, EyeOff, Eye } from "lucide-react";
 
 const electronStorage = {
   getItem: async (name: string): Promise<string | null> => {
@@ -24,6 +24,7 @@ export interface AppSettings {
   startOnBoot: boolean;
   autoReconnect: boolean;
   notifications: boolean;
+  captureTrafficBodies: boolean;
   darkMode: boolean;
   theme?: "system" | "light" | "dark";
   minimizeToTray: boolean;
@@ -36,6 +37,7 @@ const defaultSettings: AppSettings = {
   startOnBoot: false,
   autoReconnect: true,
   notifications: true,
+  captureTrafficBodies: false,
   darkMode: true,
   theme: "dark",
   minimizeToTray: true,
@@ -51,7 +53,7 @@ interface SettingsState {
     key: K,
     value: AppSettings[K],
   ) => void;
-  resetSettings: () => void;
+  resetSettings: () => Promise<void>;
   settingItems: any[];
 }
 
@@ -69,7 +71,7 @@ export const useSettingsStore = create<SettingsState>()(
               typeof window !== "undefined" &&
               window.api
             ) {
-              window.api.setLoginItem(newVal);
+              void window.api.setLoginItem(newVal).catch(console.error);
             }
             return { settings: { ...state.settings, [key]: newVal } };
           }
@@ -82,7 +84,7 @@ export const useSettingsStore = create<SettingsState>()(
             typeof window !== "undefined" &&
             window.api
           ) {
-            window.api.setLoginItem(value as boolean);
+            void window.api.setLoginItem(value as boolean).catch(console.error);
           }
           return {
             settings: { ...state.settings, [key]: value },
@@ -111,6 +113,12 @@ export const useSettingsStore = create<SettingsState>()(
             "Receive desktop alerts for connections, errors, and system events.",
         },
         {
+          id: "captureTrafficBodies",
+          icon: Eye,
+          title: "Capture HTTP Bodies",
+          description: "Keep small text payloads in the Traffic Inspector. Payloads may contain sensitive data.",
+        },
+        {
           id: "minimizeToTray",
           icon: Minimize2,
           title: "Minimize to Tray",
@@ -125,10 +133,12 @@ export const useSettingsStore = create<SettingsState>()(
             "Hide to system tray instead of quitting when you close the window.",
         },
       ],
-      resetSettings: () =>
-        set({
-          settings: { ...defaultSettings },
-        }),
+      resetSettings: async () => {
+        if (typeof window !== "undefined" && window.api) {
+          await window.api.setLoginItem(defaultSettings.startOnBoot);
+        }
+        set({ settings: { ...defaultSettings } });
+      },
     }),
     {
       name: "proxlyte-settings",

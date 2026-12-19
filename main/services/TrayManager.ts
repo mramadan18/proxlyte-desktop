@@ -45,7 +45,7 @@ export class TrayManager {
    */
   private getIconPath(): string {
     return isProd
-      ? path.join(process.resourcesPath, "icon.ico")
+      ? path.join(app.getAppPath(), "resources", "icon.ico")
       : path.join(process.cwd(), "resources", "icon.ico");
   }
 
@@ -132,7 +132,7 @@ export class TrayManager {
     // ── Build Tunnel Submenu Items ──────────────────────────────────
     const tunnelMenuItems: Electron.MenuItemConstructorOptions[] = tunnels.map(
       (t) => ({
-        label: `▶ port ${t.port} → ${t.url || "Starting..."}`,
+        label: `▶ port ${t.port} → ${t.url || (t.status === "reconnecting" ? "Reconnecting..." : "Starting...")}`,
         submenu: [
           {
             label: "Copy URL",

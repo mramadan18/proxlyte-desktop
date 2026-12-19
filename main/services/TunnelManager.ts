@@ -1,382 +1,313 @@
-import { ipcMain, Notification, BrowserWindow } from "electron";
+import { ipcMain, Notification } from "electron";
+import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import net from "node:net";
+import { isPort, normalizeDomain } from "../../shared/tunnelValidation";
 import { CloudflaredService } from "./CloudflaredService";
 import { ProxyManager } from "./ProxyManager";
-import net from "net";
+
+type TunnelConfig =
+  | { kind: "quick"; port: number }
+  | { kind: "custom"; port: number; domain: string };
+
+type TunnelStatus = "starting" | "running" | "reconnecting";
+
+interface ActiveTunnel {
+  id: string;
+  config: TunnelConfig;
+  status: TunnelStatus;
+  url: string | null;
+  lifetime: AbortController;
+  reconnectTimer?: NodeJS.Timeout;
+  proxyPort?: number;
+  metricsPort?: number;
+  metrics?: { rx: number; tx: number };
+  attempt: number;
+  custom?: { id: string; config: string; domain: string };
+}
+
+function tunnelId(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z0-9_-]{1,64}$/i.test(value)) {
+    throw new Error("Invalid tunnel ID.");
+  }
+  return value;
+}
+
+function targetPort(value: unknown): number {
+  if (!isPort(value)) throw new Error("Enter a port between 1 and 65535.");
+  return value;
+}
+
+function getMetricsPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const listener = net.createServer();
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", () => {
+      const { port } = listener.address() as net.AddressInfo;
+      listener.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+const MAX_RECONNECT_ATTEMPTS = 5;
+const START_TIMEOUT = 45_000;
 
 export class TunnelManager {
-  private services: Map<string, CloudflaredService> = new Map();
-  private lastTunnels: Map<string, { domain: string | null; port: number }> =
-    new Map();
-  private activeMetrics: Map<
-    string,
-    { port: number; lastRx: number; lastTx: number }
-  > = new Map();
-  private proxyManager: ProxyManager = new ProxyManager();
-  private pollInterval: NodeJS.Timeout | null = null;
-  private autoReconnect: boolean = true;
+  private readonly tunnels = new Map<string, ActiveTunnel>();
+  private readonly proxyManager: ProxyManager;
+  private pollTimer?: NodeJS.Timeout;
+  private pollRunning = false;
+  private loginController?: AbortController;
   public onStateChange?: () => void;
 
-  // ── Debounce / Rate-limiting for notifications ──────────────────────────────
-  private lastNotifyUrlAt = new Map<string, number>();
-  private lastNotifyErrorAt = new Map<string, number>();
-  private readonly NOTIFY_COOLDOWN_MS = 3000;
-
-  // ── Reconnect loop guard ────────────────────────────────────────────────────
-  private reconnectAttempts = new Map<string, number>();
-  private readonly MAX_RECONNECT_ATTEMPTS = 5;
-
-  constructor() {
-    // No single service creation in constructor anymore.
-  }
-
-  private getOrCreateService(tunnelId: string): CloudflaredService {
-    let service = this.services.get(tunnelId);
-    if (!service) {
-      service = new CloudflaredService();
-      this.services.set(tunnelId, service);
-      this.setupInternalListeners(tunnelId, service);
-    }
-    return service;
-  }
-
-  private getFreePort(): Promise<number> {
-    return new Promise((resolve) => {
-      const server = net.createServer();
-      server.listen(0, "127.0.0.1", () => {
-        const address = server.address();
-        const port = typeof address === "string" ? 0 : address?.port || 0;
-        server.close(() => resolve(port));
-      });
-    });
-  }
-
-  private broadcast(channel: string, ...args: any[]) {
-    BrowserWindow.getAllWindows().forEach((win) => {
-      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-        win.webContents.send(channel, ...args);
-      }
-    });
-  }
-
-  private canNotifyUrl(tunnelId: string): boolean {
-    const last = this.lastNotifyUrlAt.get(tunnelId) || 0;
-    const now = Date.now();
-    if (now - last < this.NOTIFY_COOLDOWN_MS) return false;
-    this.lastNotifyUrlAt.set(tunnelId, now);
-    return true;
-  }
-
-  private canNotifyError(tunnelId: string): boolean {
-    const last = this.lastNotifyErrorAt.get(tunnelId) || 0;
-    const now = Date.now();
-    if (now - last < this.NOTIFY_COOLDOWN_MS) return false;
-    this.lastNotifyErrorAt.set(tunnelId, now);
-    return true;
-  }
-
-  private setupInternalListeners(
-    tunnelId: string,
-    service: CloudflaredService,
+  constructor(
+    private readonly window: BrowserWindow,
+    private readonly isTrusted: (event: IpcMainInvokeEvent) => boolean,
+    private readonly getSetting: (key: "autoReconnect" | "notifications" | "captureTrafficBodies") => boolean,
   ) {
-    // ── URL received ─────────────────────────────────────────────────
-    service.on("url", (url) => {
-      const last = this.lastTunnels.get(tunnelId);
-      if (last) {
-        last.domain = url;
-      }
-
-      if (this.canNotifyUrl(tunnelId)) {
-        try {
-          new Notification({
-            title: "Tunnel Active",
-            body: `Your project is now live at ${url}`,
-            silent: false,
-          }).show();
-        } catch (e) {
-          // notifications disabled or OS-level failure — silently ignore
-        }
-      }
-
-      this.broadcast("tunnel-url", tunnelId, url);
-      this.onStateChange?.();
-    });
-
-    // ── Error received ───────────────────────────────────────────────
-    service.on("error", (error) => {
-      if (this.canNotifyError(tunnelId)) {
-        try {
-          new Notification({
-            title: "Tunnel Error",
-            body: `Failed to establish connection: ${error}`,
-          }).show();
-        } catch (e) {
-          // silently ignore
-        }
-      }
-      this.reconnectAttempts.delete(tunnelId);
-      this.broadcast("tunnel-error", tunnelId, error);
-      this.onStateChange?.();
-    });
-
-    // ── Log stdout/stderr ────────────────────────────────────────────
-    service.on("log", (log) => {
-      this.broadcast("tunnel-log", tunnelId, log);
-    });
-
-    // ── Process closed ───────────────────────────────────────────────
-    service.on("close", (code) => {
-      if (code !== 0 && code !== null && this.autoReconnect) {
-        const attempts = this.reconnectAttempts.get(tunnelId) || 0;
-        if (attempts < this.MAX_RECONNECT_ATTEMPTS) {
-          console.log(
-            `Tunnel ${tunnelId} closed unexpectedly (attempt ${attempts + 1}/${this.MAX_RECONNECT_ATTEMPTS}). Reconnecting...`,
-          );
-          this.reconnectAttempts.set(tunnelId, attempts + 1);
-          this.attemptReconnect(tunnelId);
-        } else {
-          console.warn(
-            `Tunnel ${tunnelId} max reconnect attempts (${this.MAX_RECONNECT_ATTEMPTS}) reached. Giving up.`,
-          );
-          this.broadcast(
-            "tunnel-error",
-            tunnelId,
-            "Maximum reconnect attempts reached. Tunnel stopped.",
-          );
-          this.reconnectAttempts.delete(tunnelId);
-        }
-      } else {
-        this.reconnectAttempts.delete(tunnelId);
-      }
-      this.onStateChange?.();
-    });
+    this.proxyManager = new ProxyManager(
+      (log) => this.send("traffic-request-logged", log),
+      () => this.getSetting("captureTrafficBodies"),
+    );
   }
 
-  private attemptReconnect(tunnelId: string) {
-    setTimeout(async () => {
-      const last = this.lastTunnels.get(tunnelId);
-      const service = this.services.get(tunnelId);
-      if (!last || !service) return;
-
-      let metricsPort = this.activeMetrics.get(tunnelId)?.port;
-      if (!metricsPort) {
-        metricsPort = await this.getFreePort();
-        this.activeMetrics.set(tunnelId, {
-          port: metricsPort,
-          lastRx: 0,
-          lastTx: 0,
-        });
-        this.startPolling();
-      }
-
-      const localPort = this.proxyManager.getProxyPort(tunnelId) || last.port;
-
-      if (last.domain) {
-        await service.startCustomTunnel(last.domain, localPort, metricsPort);
-      } else {
-        await service.startQuickTunnel(localPort, metricsPort);
-      }
-    }, 5000);
+  private send(channel: string, ...args: unknown[]) {
+    if (!this.window.isDestroyed() && !this.window.webContents.isDestroyed()) {
+      this.window.webContents.send(channel, ...args);
+    }
   }
 
-  private startPolling() {
-    if (this.pollInterval) return;
-    this.pollInterval = setInterval(async () => {
-      let totalDownload = 0;
-      let totalUpload = 0;
-
-      const metricsList = Array.from(this.activeMetrics.values());
-      for (const data of metricsList) {
-        try {
-          const res = await fetch(`http://127.0.0.1:${data.port}/metrics`);
-          if (!res.ok) continue;
-          const text = await res.text();
-
-          const rxMatch = text.match(
-            /quic_client_receive_bytes\{conn_index="0"\} ([\d.e+]+)/,
-          );
-          const txMatch = text.match(
-            /quic_client_sent_bytes\{conn_index="0"\} ([\d.e+]+)/,
-          );
-
-          const rxBytes = rxMatch ? parseFloat(rxMatch[1]) : 0;
-          const txBytes = txMatch ? parseFloat(txMatch[1]) : 0;
-
-          if (data.lastRx > 0 && rxBytes >= data.lastRx) {
-            totalDownload += (rxBytes - data.lastRx) / 1024;
-          }
-          if (data.lastTx > 0 && txBytes >= data.lastTx) {
-            totalUpload += (txBytes - data.lastTx) / 1024;
-          }
-
-          data.lastRx = rxBytes;
-          data.lastTx = txBytes;
-        } catch (err) {
-          // ignore network fetch failures before metrics server starts
-        }
-      }
-
-      this.broadcast("traffic-data", totalDownload, totalUpload);
-    }, 1000);
-  }
-
-  private stopPolling() {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
+  private notify(title: string, body: string) {
+    if (!this.getSetting("notifications") || !Notification.isSupported()) return;
+    try {
+      new Notification({ title, body }).show();
+    } catch (error) {
+      console.warn("Failed to show notification:", error);
     }
   }
 
   public registerIpcHandlers() {
-    ipcMain.handle("check-auth", async () => {
-      const tempService = new CloudflaredService();
-      return await tempService.isAuthenticated();
-    });
+    const handle = (channel: string, callback: (...args: unknown[]) => unknown) => {
+      ipcMain.handle(channel, (event, ...args: unknown[]) => {
+        if (!this.isTrusted(event)) throw new Error("Untrusted IPC sender.");
+        return callback(...args);
+      });
+    };
 
-    ipcMain.handle("check-installation", async () => {
-      const tempService = new CloudflaredService();
-      return await tempService.checkInstallation();
-    });
-
-    ipcMain.handle("cloudflared-login", async () => {
-      const tempService = new CloudflaredService();
+    handle("check-auth", () => CloudflaredService.isAuthenticated());
+    handle("check-installation", () => CloudflaredService.checkInstallation());
+    handle("cloudflared-login", async () => {
+      if (this.loginController) return false;
+      const controller = new AbortController();
+      this.loginController = controller;
       try {
-        await tempService.login();
-        return true;
-      } catch (error) {
-        return false;
+        return await CloudflaredService.login(controller.signal);
+      } finally {
+        this.loginController = undefined;
       }
     });
 
-    ipcMain.handle(
-      "start-quick-tunnel",
-      async (_event, tunnelId: string, port: number) => {
-        // Reset reconnect counter on fresh start
-        this.reconnectAttempts.set(tunnelId, 0);
-        this.lastTunnels.set(tunnelId, { domain: null, port });
-
-        const proxyPort = await this.proxyManager.startProxy(tunnelId, port);
-
-        const metricsPort = await this.getFreePort();
-        this.activeMetrics.set(tunnelId, {
-          port: metricsPort,
-          lastRx: 0,
-          lastTx: 0,
-        });
-        this.startPolling();
-
-        const service = this.getOrCreateService(tunnelId);
-        await service.startQuickTunnel(proxyPort, metricsPort);
-        this.onStateChange?.();
-        return true;
-      },
-    );
-
-    ipcMain.handle(
-      "start-custom-tunnel",
-      async (
-        _event,
-        tunnelId: string,
-        params: { domain: string; port: number },
-      ) => {
-        // Reset reconnect counter on fresh start
-        this.reconnectAttempts.set(tunnelId, 0);
-        this.lastTunnels.set(tunnelId, {
-          domain: params.domain,
-          port: params.port,
-        });
-
-        const proxyPort = await this.proxyManager.startProxy(
-          tunnelId,
-          params.port,
-        );
-
-        const metricsPort = await this.getFreePort();
-        this.activeMetrics.set(tunnelId, {
-          port: metricsPort,
-          lastRx: 0,
-          lastTx: 0,
-        });
-        this.startPolling();
-
-        const service = this.getOrCreateService(tunnelId);
-        await service.startCustomTunnel(params.domain, proxyPort, metricsPort);
-        this.onStateChange?.();
-        return true;
-      },
-    );
-
-    ipcMain.handle("stop-tunnel", (_event, tunnelId: string) => {
-      this.stopTunnel(tunnelId);
+    handle("start-quick-tunnel", (id, port) => {
+      this.start(tunnelId(id), { kind: "quick", port: targetPort(port) });
       return true;
     });
-
-    ipcMain.handle("get-active-tunnels", () => {
-      return Array.from(this.services.keys());
+    handle("start-custom-tunnel", (id, args) => {
+      if (!args || typeof args !== "object") throw new Error("Missing custom tunnel configuration.");
+      const { domain: input, port } = args as { domain?: unknown; port?: unknown };
+      const domain = normalizeDomain(input);
+      if (!domain) throw new Error("Enter a valid domain for the custom tunnel.");
+      if (!CloudflaredService.isAuthenticated()) throw new Error("Sign in to Cloudflare first.");
+      this.start(tunnelId(id), { kind: "custom", domain, port: targetPort(port) });
+      return true;
     });
-
-    ipcMain.handle("stop-all-tunnels", () => {
-      this.cleanup();
+    handle("get-active-tunnels", () => this.getActiveTunnelsInfo().map(({ id }) => id));
+    handle("get-tunnel-states", () => this.getActiveTunnelsInfo());
+    handle("replay-request", (id) => this.proxyManager.replay(tunnelId(id)));
+    handle("stop-tunnel", (id) => {
+      this.stopTunnel(tunnelId(id));
+      return true;
+    });
+    handle("stop-all-tunnels", () => {
+      this.stopAllTunnels();
       return true;
     });
   }
 
-  public getActiveTunnelsInfo(): Array<{
-    id: string;
-    url: string | null;
-    port: number;
-  }> {
-    const list: Array<{ id: string; url: string | null; port: number }> = [];
-    this.services.forEach((service, id) => {
-      const info = this.lastTunnels.get(id);
-      if (info) {
-        list.push({ id, url: info.domain, port: info.port });
-      }
-    });
-    return list;
+  private start(id: string, config: TunnelConfig) {
+    if (this.tunnels.has(id)) return;
+    for (const tunnel of this.tunnels.values()) {
+      if (tunnel.config.port === config.port) throw new Error("This port is already used by a tunnel.");
+      if (config.kind === "custom" && tunnel.config.kind === "custom" &&
+          tunnel.config.domain === config.domain) throw new Error("This domain is already used by a tunnel.");
+    }
+    const tunnel: ActiveTunnel = {
+      id,
+      config,
+      status: "starting",
+      url: null,
+      lifetime: new AbortController(),
+      attempt: 0,
+    };
+    this.tunnels.set(id, tunnel);
+    this.publishState(tunnel);
+    void this.initialize(tunnel);
   }
 
-  /**
-   * Stops a single tunnel and broadcasts the stop event to all renderer windows.
-   * Used by TrayManager for individual tunnel control from the tray menu.
-   */
-  public stopTunnel(tunnelId: string) {
-    this.reconnectAttempts.delete(tunnelId);
-    this.proxyManager.stopProxy(tunnelId);
-    this.lastTunnels.delete(tunnelId);
-    this.activeMetrics.delete(tunnelId);
-    if (this.activeMetrics.size === 0) {
-      this.stopPolling();
+  private async initialize(tunnel: ActiveTunnel) {
+    const signal = tunnel.lifetime.signal;
+    try {
+      if (!await CloudflaredService.checkInstallation()) {
+        throw new Error("Install cloudflared and add it to PATH before publishing.");
+      }
+      signal.throwIfAborted();
+      tunnel.proxyPort = await this.proxyManager.startProxy(tunnel.id, tunnel.config.port, signal);
+      tunnel.metricsPort = await getMetricsPort();
+      signal.throwIfAborted();
+      if (tunnel.config.kind === "custom") {
+        const { domain } = tunnel.config;
+        const config = await CloudflaredService.prepareCustom(domain, tunnel.proxyPort, signal);
+        tunnel.custom = { ...config, domain };
+      }
+      signal.throwIfAborted();
+      this.pollTimer ??= setInterval(() => void this.pollMetrics(), 1000);
+      void this.connect(tunnel, tunnel.proxyPort, tunnel.metricsPort);
+    } catch (error) {
+      if (!signal.aborted) this.fail(tunnel, error);
     }
-    const service = this.services.get(tunnelId);
-    if (service) {
-      service.stopTunnel();
-      this.services.delete(tunnelId);
+  }
+
+  private async connect(tunnel: ActiveTunnel, port: number, metricsPort: number) {
+    const lifetime = tunnel.lifetime.signal;
+    if (lifetime.aborted) return;
+    const attempt = new AbortController();
+    let timedOut = false;
+    let stable: NodeJS.Timeout | undefined;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      attempt.abort();
+    }, START_TIMEOUT);
+    const signal = AbortSignal.any([lifetime, attempt.signal]);
+    try {
+      await CloudflaredService.run({
+        port,
+        metricsPort,
+        custom: tunnel.custom,
+        signal,
+        onReady: (url) => {
+          clearTimeout(timeout);
+          tunnel.status = "running";
+          tunnel.url = url;
+          // A connection that immediately drops still counts towards the retry limit.
+          stable = setTimeout(() => { tunnel.attempt = 0; }, 30_000);
+          this.send("tunnel-url", tunnel.id, url);
+          this.publishState(tunnel);
+          this.notify("Tunnel Active", url);
+        },
+        onLog: (line) => this.send("tunnel-log", tunnel.id, line),
+      });
+      if (timedOut && !lifetime.aborted) throw new Error("Cloudflare did not connect in time.");
+    } catch (error) {
+      if (lifetime.aborted) return;
+      if (!this.getSetting("autoReconnect") || tunnel.attempt >= MAX_RECONNECT_ATTEMPTS) {
+        this.fail(tunnel, error);
+        return;
+      }
+      tunnel.status = "reconnecting";
+      tunnel.url = null;
+      tunnel.metrics = undefined;
+      tunnel.attempt += 1;
+      this.publishState(tunnel);
+      this.send("tunnel-log", tunnel.id, "Cloudflare disconnected. Reconnecting (" +
+        tunnel.attempt + "/" + MAX_RECONNECT_ATTEMPTS + ").");
+      tunnel.reconnectTimer = setTimeout(() => {
+        tunnel.reconnectTimer = undefined;
+        if (this.getSetting("autoReconnect")) void this.connect(tunnel, port, metricsPort);
+        else this.fail(tunnel, error);
+      }, Math.min(5000 * 2 ** (tunnel.attempt - 1), 30_000));
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(stable);
     }
-    // Notify renderer so it can update its store
-    this.broadcast("tunnel-stopped-from-main", tunnelId);
+  }
+
+  private publishState(tunnel: ActiveTunnel) {
+    this.send("tunnel-state", tunnel.id, tunnel.status, tunnel.url);
     this.onStateChange?.();
   }
 
-  /**
-   * Stops all active tunnels individually, broadcasting each stop to the renderer.
-   * Used by TrayManager "Stop All" action.
-   */
+  private fail(tunnel: ActiveTunnel, error: unknown) {
+    if (!this.release(tunnel)) return;
+    const detail = error instanceof Error ? error.message : String(error);
+    const reason = detail.split(/\r?\n/, 1)[0].slice(0, 240);
+    this.send("tunnel-error", tunnel.id, reason);
+    this.notify("Tunnel Error", reason);
+    this.onStateChange?.();
+  }
+
+  private release(tunnel: ActiveTunnel): boolean {
+    if (this.tunnels.get(tunnel.id) !== tunnel) return false;
+    this.tunnels.delete(tunnel.id);
+    clearTimeout(tunnel.reconnectTimer);
+    tunnel.lifetime.abort();
+    this.proxyManager.stopProxy(tunnel.id);
+    if (!this.tunnels.size) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
+    return true;
+  }
+
+  public getActiveTunnelsInfo() {
+    return Array.from(this.tunnels.values(), ({ id, config, url, status }) =>
+      ({ id, url, status, port: config.port }));
+  }
+
+  public stopTunnel(id: string) {
+    const tunnel = this.tunnels.get(id);
+    if (!tunnel || !this.release(tunnel)) return;
+    this.send("tunnel-stopped-from-main", id);
+    this.onStateChange?.();
+  }
+
   public stopAllTunnels() {
-    const tunnelIds = Array.from(this.services.keys());
-    tunnelIds.forEach((id) => this.stopTunnel(id));
+    for (const id of this.tunnels.keys()) this.stopTunnel(id);
   }
 
   public cleanup() {
-    this.stopPolling();
-    this.proxyManager.cleanup();
-    this.activeMetrics.clear();
-    this.services.forEach((service) => {
-      service.stopTunnel();
-    });
-    this.services.clear();
-    this.lastTunnels.clear();
-    this.reconnectAttempts.clear();
-    this.lastNotifyUrlAt.clear();
-    this.lastNotifyErrorAt.clear();
+    this.loginController?.abort();
+    this.stopAllTunnels();
+  }
+
+  private async pollMetrics() {
+    if (this.pollRunning) return;
+    this.pollRunning = true;
+    try {
+      const traffic = await Promise.all(Array.from(this.tunnels.values(), async (tunnel) => {
+        if (tunnel.status !== "running" || !tunnel.metricsPort) return [0, 0];
+        const { lifetime, metricsPort } = tunnel;
+        try {
+          const res = await fetch("http://127.0.0.1:" + metricsPort + "/metrics", {
+            signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(800)]),
+          });
+          if (!res.ok) return [0, 0];
+          const metrics = await res.text();
+          if (lifetime.signal.aborted || tunnel.status !== "running") return [0, 0];
+          const sum = (name: string) => [...metrics.matchAll(
+            new RegExp("^" + name + "\\{[^\\n]*\\}\\s+([\\d.e+]+)", "gm"),
+          )].reduce((total, match) => total + Number(match[1]), 0);
+          const rx = sum("quic_client_receive_bytes");
+          const tx = sum("quic_client_sent_bytes");
+          const last = tunnel.metrics;
+          tunnel.metrics = { rx, tx };
+          return last ? [Math.max(0, rx - last.rx) / 1024, Math.max(0, tx - last.tx) / 1024] : [0, 0];
+        } catch {
+          return [0, 0];
+        }
+      }));
+      if (this.tunnels.size) this.send("traffic-data",
+        traffic.reduce((sum, [rx]) => sum + rx, 0),
+        traffic.reduce((sum, [, tx]) => sum + tx, 0));
+    } finally {
+      this.pollRunning = false;
+    }
   }
 }

@@ -1,6 +1,7 @@
 import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { app, BrowserWindow, ipcMain } from "electron";
+import type { IpcMainEvent } from "electron";
 import log from "electron-log";
 
 // Configure logging for updates
@@ -11,7 +12,7 @@ autoUpdater.logger.transports.file.level = "info";
 export class UpdateManager {
   private mainWindow: BrowserWindow;
 
-  constructor(window: BrowserWindow) {
+  constructor(window: BrowserWindow, private readonly isTrusted: (event: IpcMainEvent) => boolean) {
     this.mainWindow = window;
     this.setupHandlers();
   }
@@ -60,16 +61,18 @@ export class UpdateManager {
     });
 
     // Handle IPC from renderer
-    ipcMain.on("check-for-updates", () => {
+    ipcMain.on("check-for-updates", (event) => {
+      if (!this.isTrusted(event)) return;
       if (!app.isPackaged || process.env.NODE_ENV !== "production") {
         this.sendStatusToWindow("Update checks are disabled in development mode.");
         this.sendToWindow("update-not-available");
         return;
       }
-      autoUpdater.checkForUpdatesAndNotify();
+      this.check();
     });
 
-    ipcMain.on("install-update", () => {
+    ipcMain.on("install-update", (event) => {
+      if (!this.isTrusted(event)) return;
       // isSilent: false, isForceRunAfter: true (ensure app restarts after installer completes)
       autoUpdater.quitAndInstall(false, true);
     });
@@ -78,7 +81,7 @@ export class UpdateManager {
   public check() {
     // Only check for updates in production when packaged
     if (app.isPackaged && process.env.NODE_ENV === "production") {
-      autoUpdater.checkForUpdatesAndNotify();
+      void autoUpdater.checkForUpdatesAndNotify().catch((error) => log.error(error));
     }
   }
 

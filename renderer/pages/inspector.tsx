@@ -10,7 +10,7 @@ export default function InspectorPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"headers" | "body" | "response">("headers");
   const [replaying, setReplaying] = useState(false);
-  const [replaySuccess, setReplaySuccess] = useState(false);
+  const [replayed, setReplayed] = useState<{ id: string; status?: number; error?: boolean }>();
 
   const activeRequest = requests.find((r) => r.id === activeRequestId);
 
@@ -48,44 +48,21 @@ export default function InspectorPage() {
   };
 
   const handleReplay = async (req: TrafficRequestLog) => {
-    if (replaying) return;
+    if (replaying || !req.replayable || !window.api) return;
     setReplaying(true);
-    setReplaySuccess(false);
-
-    const associatedTunnel = tunnels.find((t) => t.id === req.tunnelId);
-    const targetPort = associatedTunnel?.port || "3000";
-    const url = `http://localhost:${targetPort}${req.path}`;
-
+    setReplayed(undefined);
     try {
-      const headersInit: Record<string, string> = {};
-      Object.entries(req.reqHeaders).forEach(([key, val]) => {
-        if (typeof val === "string") {
-          headersInit[key] = val;
-        } else if (Array.isArray(val)) {
-          headersInit[key] = val.join(", ");
-        }
-      });
-
-      // Avoid caching or special proxy loops in custom replay
-      delete headersInit["host"];
-      delete headersInit["connection"];
-
-      await fetch(url, {
-        method: req.method,
-        headers: headersInit,
-        body: req.method !== "GET" && req.method !== "HEAD" && req.reqBody && !req.reqBody.startsWith("[Binary Data")
-          ? req.reqBody
-          : undefined,
-      });
-
-      setReplaySuccess(true);
-      setTimeout(() => setReplaySuccess(false), 2000);
-    } catch (err) {
-      console.error("Replay request failed", err);
+      const status = await window.api.replayRequest(req.id);
+      setReplayed({ id: req.id, status });
+    } catch {
+      setReplayed({ id: req.id, error: true });
     } finally {
       setReplaying(false);
     }
   };
+
+  const replayResult = activeRequest && replayed?.id === activeRequest.id ? replayed : undefined;
+  const replaySuccess = replayResult?.status !== undefined && replayResult.status < 400;
 
   const formatHeaders = (headers?: Record<string, any>) => {
     if (!headers) return null;
@@ -228,7 +205,7 @@ export default function InspectorPage() {
                     </span>
                   </div>
                   <div className="text-[10px] text-white/40 font-mono flex items-center gap-2">
-                    <span>Target Port: {tunnels.find((t) => t.id === activeRequest.tunnelId)?.port || "3000"}</span>
+                    <span>Tunnel Port: {tunnels.find((t) => t.id === activeRequest.tunnelId)?.port ?? "Unavailable"}</span>
                     <span>•</span>
                     <span>Received: {new Date(activeRequest.timestamp).toLocaleString()}</span>
                   </div>
@@ -237,7 +214,7 @@ export default function InspectorPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleReplay(activeRequest)}
-                    disabled={replaying}
+                    disabled={replaying || !activeRequest.replayable || !tunnels.some((tunnel) => tunnel.id === activeRequest.tunnelId && tunnel.status === "running")}
                     className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border
                       ${
                         replaySuccess
@@ -254,7 +231,7 @@ export default function InspectorPage() {
                     ) : (
                       <Play className="w-3.5 h-3.5 fill-current" />
                     )}
-                    {replaySuccess ? "Replayed!" : "Replay"}
+                    {replayResult?.error ? "Replay failed" : replayResult?.status ? "HTTP " + replayResult.status : "Replay"}
                   </button>
                 </div>
               </div>
@@ -333,7 +310,7 @@ export default function InspectorPage() {
                       </pre>
                     ) : (
                       <div className="flex-1 flex items-center justify-center p-8 bg-black/20 border border-dashed border-white/5 rounded-xl text-white/20 text-xs font-semibold uppercase tracking-wider">
-                        Empty Payload (No Body)
+                        No Request Body Captured
                       </div>
                     )}
                   </div>

@@ -50,12 +50,14 @@ function MyApp({ Component, pageProps }: AppProps) {
   }, [settings.theme, settings.darkMode]);
 
   useEffect(() => {
-    useTunnelStore.getState().setupListeners();
-    useLogsStore.getState().setupListeners();
+    const cleanupTunnels = useTunnelStore.getState().setupListeners();
+    const cleanupLogs = useLogsStore.getState().setupListeners();
     const cleanupTraffic = useTrafficStore.getState().setupListeners();
 
     return () => {
-      if (cleanupTraffic) cleanupTraffic();
+      cleanupTunnels();
+      cleanupLogs();
+      cleanupTraffic();
     };
   }, []);
 

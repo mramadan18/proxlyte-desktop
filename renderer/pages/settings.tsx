@@ -5,6 +5,7 @@ import { useTunnelStore } from "../store/tunnelStore";
 import { SettingToggle } from "../components/Settings/SettingToggle";
 import { UpdateSection } from "../components/Settings/UpdateSection";
 import { useEffect, useState } from "react";
+import { parsePort } from "../../shared/tunnelValidation";
 
 export default function SettingsPage() {
   const {
@@ -25,10 +26,15 @@ export default function SettingsPage() {
   const currentTheme =
     settings.theme || (settings.darkMode === false ? "light" : "dark");
   const [newPort, setNewPort] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [settingsError, setSettingsError] = useState("");
 
   const handleAddPort = () => {
-    const port = newPort.trim();
-    if (port && /^\d+$/.test(port) && !settings.customPorts?.includes(port)) {
+    const value = parsePort(newPort.trim());
+    if (!value) return;
+    const port = String(value);
+    if (!settings.customPorts?.includes(port)) {
       updateSetting("customPorts", [...(settings.customPorts || []), port]);
       setNewPort("");
     }
@@ -42,9 +48,20 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    checkCloudflared();
-    checkAuth();
+    void Promise.all([checkCloudflared(), checkAuth()]).catch(console.error);
   }, [checkCloudflared, checkAuth]);
+
+  const signIn = async () => {
+    setSigningIn(true);
+    setLoginError("");
+    try {
+      if (!await loginCloudflared()) setLoginError("Cloudflare sign-in failed or was cancelled.");
+    } catch {
+      setLoginError("Could not complete Cloudflare sign-in.");
+    } finally {
+      setSigningIn(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6 pb-10">
@@ -239,11 +256,12 @@ export default function SettingsPage() {
                     ? "Status: Authenticated. Your account is linked."
                     : "Cloudflared is installed. Login to link your account."}
               </p>
+              {loginError && <p role="alert" className="text-xs text-rose-400">{loginError}</p>}
             </div>
           </div>
           <button
-            onClick={() => loginCloudflared()}
-            disabled={!isCloudflaredInstalled || isAuthenticated}
+            onClick={signIn}
+            disabled={signingIn || !isCloudflaredInstalled || isAuthenticated}
             className={`px-4 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors ${
               isAuthenticated
                 ? "bg-emerald-500/20 text-emerald-400 cursor-default"
@@ -252,7 +270,7 @@ export default function SettingsPage() {
                   : "bg-gray-500/20 text-gray-400 cursor-not-allowed"
             }`}
           >
-            {isAuthenticated ? "Authenticated" : "Login to Cloudflare"}
+            {signingIn ? "Signing in..." : isAuthenticated ? "Authenticated" : "Login to Cloudflare"}
           </button>
         </div>
       </div>
@@ -266,14 +284,16 @@ export default function SettingsPage() {
             <div className="flex flex-col">
               <h3 className="text-sm font-bold text-red-400">Danger Zone</h3>
               <p className="text-[11px] font-medium text-red-400/50">
-                Reset application settings or clear local cache
+                Restore default settings.
               </p>
+              {settingsError && <p role="alert" className="text-xs text-rose-400">{settingsError}</p>}
             </div>
           </div>
           <button
             onClick={() => {
               if (confirm("Are you sure you want to reset all settings?")) {
-                resetSettings();
+                setSettingsError("");
+                void resetSettings().catch(() => setSettingsError("Could not reset Windows startup settings."));
               }
             }}
             className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 text-[11px] font-bold uppercase tracking-wider hover:bg-red-500/30 transition-colors"

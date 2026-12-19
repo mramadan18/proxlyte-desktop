@@ -1,21 +1,18 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { normalizeDomain, parsePort } from "../../shared/tunnelValidation";
 
 const electronStorage = {
   getItem: async (name: string): Promise<string | null> => {
     if (typeof window === "undefined" || !window.api) return null;
     const value = await window.api.storeGet(name);
-    return value ? value : null;
+    return typeof value === "string" ? value : null;
   },
   setItem: async (name: string, value: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) {
-      await window.api.storeSet(name, value);
-    }
+    if (typeof window !== "undefined" && window.api) await window.api.storeSet(name, value);
   },
   removeItem: async (name: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) {
-      await window.api.storeDelete(name);
-    }
+    if (typeof window !== "undefined" && window.api) await window.api.storeDelete(name);
   },
 };
 
@@ -26,8 +23,9 @@ export interface Tunnel {
   domainType: "random" | "custom";
   subdomain: string;
   baseDomain: string;
-  status: "stopped" | "running" | "starting" | "error";
+  status: "stopped" | "running" | "starting" | "reconnecting" | "error";
   publicUrl?: string;
+  error?: string;
 }
 
 interface TunnelState {
@@ -38,195 +36,147 @@ interface TunnelState {
   updateTunnel: (id: string, data: Partial<Tunnel>) => void;
   removeTunnel: (id: string) => void;
   toggleTunnelStatus: (id: string) => Promise<void>;
-  setupListeners: () => void;
+  setupListeners: () => () => void;
   checkCloudflared: () => Promise<void>;
   checkAuth: () => Promise<void>;
-  loginCloudflared: () => Promise<void>;
+  loginCloudflared: () => Promise<boolean>;
 }
 
-const generateId = () => Math.random().toString(36).substr(2, 9);
+const defaultTunnel: Tunnel = {
+  id: "default",
+  port: "3000",
+  domainType: "random",
+  subdomain: "",
+  baseDomain: "",
+  status: "stopped",
+};
+
+function resetRuntime(tunnels: Tunnel[]): Tunnel[] {
+  return tunnels.map((tunnel) => ({ ...tunnel, status: "stopped", publicUrl: undefined, error: undefined }));
+}
 
 export const useTunnelStore = create<TunnelState>()(
   persist(
     (set, get) => ({
       isCloudflaredInstalled: false,
       isAuthenticated: false,
-      tunnels: [
-        {
-          id: "default",
-          port: "3000",
-          protocol: "http",
-          domainType: "random",
-          subdomain: "",
-          baseDomain: "",
-          status: "stopped",
-        },
-      ],
-
+      tunnels: [defaultTunnel],
       addTunnel: () => {
         set((state) => ({
-          tunnels: [
-            {
-              id: generateId(),
-              port: "8080",
-              protocol: "http",
-              domainType: "random",
-              subdomain: "",
-              baseDomain: "",
-              status: "stopped",
-            },
-            ...state.tunnels,
-          ],
+          tunnels: [{ ...defaultTunnel, id: crypto.randomUUID(), port: "8080" }, ...state.tunnels],
         }));
       },
-
       updateTunnel: (id, data) => {
         set((state) => ({
-          tunnels: state.tunnels.map((t) =>
-            t.id === id ? { ...t, ...data } : t,
-          ),
+          tunnels: state.tunnels.map((tunnel) => tunnel.id === id ? { ...tunnel, ...data } : tunnel),
         }));
       },
-
       removeTunnel: (id) => {
-        set((state) => ({
-          tunnels: state.tunnels.filter((t) => t.id !== id),
-        }));
+        set((state) => ({ tunnels: state.tunnels.filter((tunnel) => tunnel.id !== id) }));
       },
 
-      setupListeners: async () => {
-        if (typeof window !== "undefined" && window.api) {
-          window.api.onTunnelUrl((tunnelId: string, url: string) => {
-            get().updateTunnel(tunnelId, {
-              status: "running",
-              publicUrl: url,
-            });
-          });
-          window.api.onTunnelError((tunnelId: string, error: string) => {
-            get().updateTunnel(tunnelId, { status: "error" });
-          });
-          window.api.onTunnelStoppedFromMain((tunnelId: string) => {
-            get().updateTunnel(tunnelId, {
-              status: "stopped",
-              publicUrl: undefined,
-            });
-          });
-          
-          get().checkCloudflared();
-          get().checkAuth();
-
-          // Sync running status with backend
+      setupListeners: () => {
+        const api = window.api;
+        if (!api) return () => {};
+        let disposed = false;
+        let synced = false;
+        const changes = new Map<string, Partial<Tunnel>>();
+        const update = (id: string, patch: Partial<Tunnel>) => {
+          if (!synced) changes.set(id, patch);
+          if (useTunnelStore.persist.hasHydrated()) get().updateTunnel(id, patch);
+        };
+        const unsubscribe = [
+          api.onTunnelState((id, status, url) => update(id, { status, publicUrl: url ?? undefined, error: undefined })),
+          api.onTunnelError((id, error) => update(id, { status: "error", error, publicUrl: undefined })),
+          api.onTunnelStoppedFromMain((id) => update(id, {
+            status: "stopped", publicUrl: undefined, error: undefined,
+          })),
+        ];
+        const sync = async () => {
           try {
-            if (window.api.getActiveTunnels) {
-              const activeIds: string[] = await window.api.getActiveTunnels();
-              const { tunnels, updateTunnel } = get();
-              tunnels.forEach((t) => {
-                const isActive = activeIds.includes(t.id);
-                if (isActive) {
-                  if (t.status === "stopped" || t.status === "error") {
-                    updateTunnel(t.id, { status: "starting" });
-                  }
-                } else {
-                  if (t.status === "running" || t.status === "starting") {
-                    updateTunnel(t.id, { status: "stopped", publicUrl: undefined });
-                  }
-                }
-              });
-            }
-          } catch (e) {
-            console.error("Failed to sync active tunnels:", e);
+            const active = await api.getTunnelStates();
+            if (disposed) return;
+            const states = new Map(active.map((entry) => [entry.id, entry]));
+            set((store) => ({
+              tunnels: store.tunnels.map((tunnel) => {
+                const current = states.get(tunnel.id);
+                return {
+                  ...tunnel,
+                  status: current?.status ?? "stopped",
+                  publicUrl: current?.url ?? undefined,
+                  error: undefined,
+                  ...changes.get(tunnel.id),
+                };
+              }),
+            }));
+          } catch (error) {
+            console.error("Failed to sync active tunnels", error);
+          } finally {
+            changes.clear();
+            synced = true;
           }
-        }
+        };
+        const store = useTunnelStore.persist;
+        const stopWaiting = store.hasHydrated() ? undefined : store.onFinishHydration(() => void sync());
+        if (store.hasHydrated()) void sync();
+        void Promise.all([get().checkCloudflared(), get().checkAuth()]).catch(console.error);
+        return () => {
+          disposed = true;
+          stopWaiting?.();
+          unsubscribe.forEach((cleanup) => cleanup());
+        };
       },
 
       checkCloudflared: async () => {
-        if (
-          typeof window !== "undefined" &&
-          window.api &&
-          window.api.checkInstallation
-        ) {
-          const isInstalled = await window.api.checkInstallation();
-          set({ isCloudflaredInstalled: isInstalled });
-        }
+        if (window.api) set({ isCloudflaredInstalled: await window.api.checkInstallation() });
       },
-
       checkAuth: async () => {
-        if (
-          typeof window !== "undefined" &&
-          window.api &&
-          window.api.checkAuth
-        ) {
-          const auth = await window.api.checkAuth();
-          set({ isAuthenticated: auth });
-        }
+        if (window.api) set({ isAuthenticated: await window.api.checkAuth() });
       },
-
       loginCloudflared: async () => {
-        if (typeof window !== "undefined" && window.api && window.api.login) {
-          await window.api.login();
-          await get().checkCloudflared();
-          await get().checkAuth();
-        }
+        if (!window.api) return false;
+        const loggedIn = await window.api.login();
+        await Promise.all([get().checkCloudflared(), get().checkAuth()]);
+        return loggedIn;
       },
 
       toggleTunnelStatus: async (id) => {
-        const { tunnels, updateTunnel } = get();
-        const tunnel = tunnels.find((t) => t.id === id);
+        const { tunnels, updateTunnel, isAuthenticated } = get();
+        const tunnel = tunnels.find((entry) => entry.id === id);
         if (!tunnel) return;
-        const nextStatus =
-          tunnel.status === "running" || tunnel.status === "starting"
-            ? "stopped"
-            : "starting";
-
-        if (typeof window !== "undefined" && window.api) {
-          if (nextStatus === "starting") {
-            const isPortBusy = tunnels.some(
-              (t) => t.id !== id && t.port === tunnel.port && (t.status === "running" || t.status === "starting")
-            );
-            if (isPortBusy) {
-              alert(`Port ${tunnel.port} is already active on another tunnel!`);
-              return;
-            }
-            updateTunnel(id, { status: "starting", publicUrl: undefined }); // Optimistic UI update
-            try {
-              const portNum = parseInt(tunnel.port, 10) || 3000;
-              if (tunnel.domainType === "custom" && tunnel.baseDomain) {
-                const fullDomain = tunnel.subdomain
-                  ? `${tunnel.subdomain}.${tunnel.baseDomain}`
-                  : tunnel.baseDomain;
-                await window.api.startCustomTunnel(id, {
-                  domain: fullDomain,
-                  port: portNum,
-                });
-              } else {
-                await window.api.startQuickTunnel(id, portNum);
-              }
-            } catch (error) {
-              updateTunnel(id, { status: "error", publicUrl: undefined });
-            }
-          } else {
+        try {
+          if (!window.api) throw new Error("Open Proxlyte Desktop to publish a tunnel.");
+          if (tunnel.status === "running" || tunnel.status === "starting" || tunnel.status === "reconnecting") {
             await window.api.stopTunnel(id);
-            updateTunnel(id, { status: "stopped", publicUrl: undefined });
+            updateTunnel(id, { status: "stopped", publicUrl: undefined, error: undefined });
+            return;
           }
-        } else {
-          // Fallback logic for web dev
-          let finalUrl = undefined;
-          if (nextStatus === "starting") {
-            if (tunnel.domainType === "custom" && tunnel.baseDomain) {
-              finalUrl = `https://${tunnel.subdomain ? tunnel.subdomain + "." : ""}${tunnel.baseDomain}`;
-            } else {
-              finalUrl = `https://proxlyte-${Math.floor(Math.random() * 10000)}.trycloudflare.com`;
-            }
-            updateTunnel(id, { status: "running", publicUrl: finalUrl });
-          } else {
-            updateTunnel(id, { status: nextStatus, publicUrl: finalUrl });
+          const port = parsePort(tunnel.port);
+          if (!port) throw new Error("Enter a port between 1 and 65535.");
+          let domain: string | undefined;
+          if (tunnel.domainType === "custom") {
+            if (!isAuthenticated) throw new Error("Sign in to Cloudflare first.");
+            if (!tunnel.baseDomain) throw new Error("Select a domain before publishing.");
+            domain = normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join("."));
+            if (!domain) throw new Error("Enter a valid custom hostname.");
           }
+          updateTunnel(id, { status: "starting", publicUrl: undefined, error: undefined });
+          if (domain) await window.api.startCustomTunnel(id, { port, domain });
+          else await window.api.startQuickTunnel(id, port);
+        } catch (error) {
+          const message = error instanceof Error ? error.message.split("Error: ").at(-1) : String(error);
+          updateTunnel(id, { status: "error", publicUrl: undefined, error: message });
         }
       },
     }),
     {
       name: "proxlyte-tunnels",
       storage: createJSONStorage(() => electronStorage),
+      partialize: (state) => ({ tunnels: resetRuntime(state.tunnels) }),
+      merge: (stored, current) => {
+        const existing = (stored as Pick<TunnelState, "tunnels"> | undefined)?.tunnels;
+        return Array.isArray(existing) ? { ...current, tunnels: resetRuntime(existing) } : current;
+      },
     },
   ),
 );

@@ -12,6 +12,7 @@ export interface TrafficRequestLog {
   resHeaders?: Record<string, string | string[] | undefined>;
   resBody?: string;
   latency?: number;
+  replayable: boolean;
 }
 
 interface TrafficState {

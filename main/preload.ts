@@ -20,21 +20,38 @@ const api = {
   stopTunnel: (tunnelId: string) => ipcRenderer.invoke("stop-tunnel", tunnelId),
   stopAllTunnels: () => ipcRenderer.invoke("stop-all-tunnels"),
   getActiveTunnels: () => ipcRenderer.invoke("get-active-tunnels"),
+  getTunnelStates: (): Promise<Array<{
+    id: string;
+    url: string | null;
+    status: "starting" | "running" | "reconnecting";
+    port: number;
+  }>> => ipcRenderer.invoke("get-tunnel-states"),
+  replayRequest: (id: string): Promise<number> => ipcRenderer.invoke("replay-request", id),
 
   // Events
   onMaximized: (callback: () => void) => {
-    ipcRenderer.on("window-maximized", callback);
-    return () => ipcRenderer.removeListener("window-maximized", callback);
+    const handler = () => callback();
+    ipcRenderer.on("window-maximized", handler);
+    return () => ipcRenderer.removeListener("window-maximized", handler);
   },
   onUnmaximized: (callback: () => void) => {
-    ipcRenderer.on("window-unmaximized", callback);
-    return () => ipcRenderer.removeListener("window-unmaximized", callback);
+    const handler = () => callback();
+    ipcRenderer.on("window-unmaximized", handler);
+    return () => ipcRenderer.removeListener("window-unmaximized", handler);
   },
   onTunnelUrl: (callback: (tunnelId: string, url: string) => void) => {
     const handler = (_event: any, tunnelId: string, url: string) =>
       callback(tunnelId, url);
     ipcRenderer.on("tunnel-url", handler);
     return () => ipcRenderer.removeListener("tunnel-url", handler);
+  },
+  onTunnelState: (callback: (
+    id: string, status: "starting" | "running" | "reconnecting", url: string | null,
+  ) => void) => {
+    const handler = (_event: unknown, id: string, status: "starting" | "running" | "reconnecting", url: string | null) =>
+      callback(id, status, url);
+    ipcRenderer.on("tunnel-state", handler);
+    return () => ipcRenderer.removeListener("tunnel-state", handler);
   },
   onTunnelLog: (callback: (tunnelId: string, log: string) => void) => {
     const handler = (_event: any, tunnelId: string, log: string) =>
@@ -79,8 +96,9 @@ const api = {
   checkForUpdates: () => ipcRenderer.send("check-for-updates"),
   installUpdate: () => ipcRenderer.send("install-update"),
   onUpdateChecking: (callback: () => void) => {
-    ipcRenderer.on("update-checking", callback);
-    return () => ipcRenderer.removeListener("update-checking", callback);
+    const handler = () => callback();
+    ipcRenderer.on("update-checking", handler);
+    return () => ipcRenderer.removeListener("update-checking", handler);
   },
   onUpdateMessage: (callback: (message: string) => void) => {
     const handler = (_event: any, message: string) => callback(message);
@@ -93,8 +111,9 @@ const api = {
     return () => ipcRenderer.removeListener("update-available", handler);
   },
   onUpdateNotAvailable: (callback: () => void) => {
-    ipcRenderer.on("update-not-available", callback);
-    return () => ipcRenderer.removeListener("update-not-available", callback);
+    const handler = () => callback();
+    ipcRenderer.on("update-not-available", handler);
+    return () => ipcRenderer.removeListener("update-not-available", handler);
   },
   onUpdateDownloadProgress: (callback: (progress: any) => void) => {
     const handler = (_event: any, progress: any) => callback(progress);
@@ -103,8 +122,9 @@ const api = {
       ipcRenderer.removeListener("update-download-progress", handler);
   },
   onUpdateDownloaded: (callback: () => void) => {
-    ipcRenderer.on("update-downloaded", callback);
-    return () => ipcRenderer.removeListener("update-downloaded", callback);
+    const handler = () => callback();
+    ipcRenderer.on("update-downloaded", handler);
+    return () => ipcRenderer.removeListener("update-downloaded", handler);
   },
   onUpdateError: (callback: (err: string) => void) => {
     const handler = (_event: any, err: string) => callback(err);

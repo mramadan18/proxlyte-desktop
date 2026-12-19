@@ -25,7 +25,7 @@ interface LogsState {
   addLog: (log: TunnelLog) => void;
   clearLogs: () => void;
   getCurrentTimestamp: () => string;
-  setupListeners: () => void;
+  setupListeners: () => () => void;
 }
 
 export const useLogsStore = create<LogsState>((set) => ({
@@ -54,7 +54,7 @@ export const useLogsStore = create<LogsState>((set) => ({
 
   setupListeners: () => {
     if (typeof window !== "undefined" && window.api) {
-      window.api.onTunnelLog((tunnelId: string, log: string) => {
+      return window.api.onTunnelLog((tunnelId: string, log: string) => {
         set((state) => {
           const next = [
             ...state.logs,
@@ -72,5 +72,6 @@ export const useLogsStore = create<LogsState>((set) => ({
         });
       });
     }
+    return () => {};
   },
 }));

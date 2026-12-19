@@ -1,38 +1,27 @@
-<p align="center"><img src="https://i.imgur.com/NZfsD1p.png"></p>
+# Proxlyte Desktop
 
-## Usage
+Proxlyte publishes local HTTP services through Cloudflare Tunnel and includes a traffic inspector for development.
 
-### Create an App
+## Windows setup
 
-```
-# with npx
-$ npx create-nextron-app my-app --example basic-lang-typescript
+1. Install [cloudflared](https://developers.cloudflare.com/tunnel/downloads/) for Windows. Add its installation directory to your user or system PATH.
+2. Install Proxlyte and restart it after changing PATH. Confirm that **Settings → Cloudflare Account** detects cloudflared.
+3. Enter the port of a running local HTTP service on **Tunnels**. Choose a quick tunnel for a temporary public URL. For a custom domain, sign in to Cloudflare, add a hostname from your zone, and select it before publishing.
 
-# with yarn
-$ yarn create nextron-app my-app --example basic-lang-typescript
+Custom tunnels reuse their Cloudflare tunnel and local credentials. If the hostname already points somewhere else, fix the conflicting DNS record in your Cloudflare dashboard before retrying. Stopping a tunnel closes the local connector and preserves its Cloudflare tunnel and DNS record.
 
-# with pnpm
-$ pnpm dlx create-nextron-app my-app --example basic-lang-typescript
-```
+The Traffic Inspector only shows selected HTTP headers. You can opt into limited text body capture in **Settings → Capture HTTP Bodies**. Requests with unrecorded bodies or query strings cannot be replayed.
 
-### Install Dependencies
+## Development
 
-```
-$ cd my-app
+Use Node.js 24.14 or later and npm.
 
-# using yarn or npm
-$ yarn (or `npm install`)
-
-# using pnpm
-$ pnpm install --shamefully-hoist
+```powershell
+npm ci
+npm run dev
+npm run typecheck
+npm test
+npm run build
 ```
 
-### Use it
-
-```
-# development mode
-$ yarn dev (or `npm run dev` or `pnpm run dev`)
-
-# production build
-$ yarn build (or `npm run build` or `pnpm run build`)
-```
+The Windows x64 installer, update manifest, and blockmap are written to `dist/`. The build does not publish them.
