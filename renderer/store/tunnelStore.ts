@@ -5,6 +5,7 @@ import { electronStorage } from "./electronStorage";
 
 export interface Tunnel {
   id: string;
+  label?: string;
   port: string;
   protocol?: string;
   domainType: "random" | "custom";
@@ -20,9 +21,11 @@ interface TunnelState {
   isCloudflaredInstalled: boolean;
   isAuthenticated: boolean;
   addTunnel: () => void;
+  restoreTunnel: (tunnel: Tunnel, index?: number) => void;
   updateTunnel: (id: string, data: Partial<Tunnel>) => void;
   removeTunnel: (id: string) => void;
   toggleTunnelStatus: (id: string) => Promise<void>;
+  stopAllTunnels: () => Promise<void>;
   setupListeners: () => () => void;
   checkCloudflared: () => Promise<void>;
   checkAuth: () => Promise<void>;
@@ -53,6 +56,20 @@ export const useTunnelStore = create<TunnelState>()(
           tunnels: [{ ...defaultTunnel, id: crypto.randomUUID(), port: "8080" }, ...state.tunnels],
         }));
       },
+      restoreTunnel: (tunnel, index = 0) => {
+        set((state) => {
+          if (state.tunnels.some((entry) => entry.id === tunnel.id)) return state;
+          const next = [...state.tunnels];
+          const clamped = Math.max(0, Math.min(index, next.length));
+          next.splice(clamped, 0, {
+            ...tunnel,
+            status: "stopped",
+            publicUrl: undefined,
+            error: undefined,
+          });
+          return { tunnels: next };
+        });
+      },
       updateTunnel: (id, data) => {
         set((state) => ({
           tunnels: state.tunnels.map((tunnel) => tunnel.id === id ? { ...tunnel, ...data } : tunnel),
@@ -60,6 +77,12 @@ export const useTunnelStore = create<TunnelState>()(
       },
       removeTunnel: (id) => {
         set((state) => ({ tunnels: state.tunnels.filter((tunnel) => tunnel.id !== id) }));
+      },
+      stopAllTunnels: async () => {
+        if (window.api) {
+          await window.api.stopAllTunnels();
+        }
+        set((state) => ({ tunnels: resetRuntime(state.tunnels) }));
       },
 
       setupListeners: () => {

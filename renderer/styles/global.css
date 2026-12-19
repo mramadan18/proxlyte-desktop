@@ -1,313 +1,374 @@
 @import "tailwindcss";
-@import "@heroui/styles";
-@source "../../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-main);
-  --font-display: var(--font-main);
-  --font-mono: var(--font-mono);
+  --font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Premium High-End Palette */
-  --color-primary: var(--accent-primary);
-  --color-secondary: var(--bg-main);
-  --color-success: var(--color-success);
-  --color-warning: var(--color-warning);
-  --color-danger: var(--color-danger);
-  --color-surface: var(--bg-surface);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-card: var(--surface-card);
+  --color-elevated: var(--surface-elevated);
+  --color-sunken: var(--surface-sunken);
 
-  /* Custom Animations */
-  --animate-pulse-slow: pulse-slow 6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  --animate-tilt: tilt 10s infinite linear;
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-input: var(--border-input);
 
-  @keyframes pulse-slow {
-    0%, 100% {
-      opacity: 0.8;
-      transform: scale(1);
-    }
-    50% {
-      opacity: 0.4;
-      transform: scale(1.05);
-    }
-  }
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
 
-  @keyframes tilt {
-    0%, 50%, 100% {
-      transform: rotate(0deg);
-    }
-    25% {
-      transform: rotate(1deg);
-    }
-    75% {
-      transform: rotate(-1deg);
-    }
-  }
+  --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-text: var(--accent-text);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
 }
 
-:root,
-.dark {
-  /* Colors */
-  --bg-main: #050505;
-  --bg-body: #030303;
-  --bg-surface: #0a0a0a;
-
-  /* Accents */
-  --accent-primary: #8b5cf6;
-  --accent-secondary: #6366f1;
-  --accent-indigo: #818cf8;
-  --accent-fuchsia: #d946ef;
-  --accent-blue: #3b82f6;
-
-  /* Semantic */
-  --color-success: #4ade80;
-  --color-warning: #fbbf24;
-  --color-danger: #ef4444;
-
-  /* Glass/Glassmorphism */
-  --glass-bg: rgba(255, 255, 255, 0.02);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-light: rgba(255, 255, 255, 0.1);
-  --glass-highlight: rgba(255, 255, 255, 0.05);
-
-  /* Text */
-  --text-main: #ffffff;
-  --text-muted: rgba(255, 255, 255, 0.5);
-  --text-dim: rgba(255, 255, 255, 0.4);
-  --text-extra-dim: rgba(255, 255, 255, 0.2);
+:root {
+  color-scheme: light dark;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Typography */
-  --font-main: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-main: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-code: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Precision Graphite — Dark (Default) */
+:root,
+.dark {
+  color-scheme: dark;
+
+  --canvas: #0c0e10;
+  --surface: #121518;
+  --surface-card: #171b1f;
+  --surface-elevated: #1f2429;
+  --surface-sunken: #0d1013;
+
+  --surface-hover: rgba(235, 240, 245, 0.055);
+  --surface-active: rgba(235, 240, 245, 0.09);
+
+  --border: rgba(235, 240, 245, 0.08);
+  --border-strong: rgba(235, 240, 245, 0.14);
+  --border-input: rgba(235, 240, 245, 0.16);
+
+  --text-primary: #edf0f3;
+  --text-secondary: #a4aeb9;
+  --text-muted: #7f8a96;
+
+  /* Single restrained accent: Signal Teal */
+  --accent: #2dd4bf;
+  --accent-solid: #14b8a6;
+  --accent-solid-hover: #2dd4bf;
+  --accent-subtle: rgba(45, 212, 191, 0.12);
+  --accent-border: rgba(45, 212, 191, 0.32);
+  --accent-text: #5eead4;
+  --on-accent: #041e1a;
+
+  /* Deliberate crisp neutral primary button on dark */
+  --btn-primary-bg: #edf0f3;
+  --btn-primary-hover: #ffffff;
+  --btn-primary-fg: #0c0e10;
+
+  /* Semantic tones calibrated to matte graphite */
+  --success: #34d399;
+  --success-text: #6ee7b7;
+  --success-bg: rgba(52, 211, 153, 0.11);
+  --success-border: rgba(52, 211, 153, 0.28);
+
+  --warning: #f59e0b;
+  --warning-text: #fcd34d;
+  --warning-bg: rgba(245, 158, 11, 0.11);
+  --warning-border: rgba(245, 158, 11, 0.28);
+
+  --danger: #f43f5e;
+  --danger-text: #fda4af;
+  --danger-bg: rgba(244, 63, 94, 0.11);
+  --danger-border: rgba(244, 63, 94, 0.30);
+
+  --info: #60a5fa;
+  --info-text: #93c5fd;
+  --info-bg: rgba(96, 165, 250, 0.11);
+  --info-border: rgba(96, 165, 250, 0.28);
+
+  /* Telemetry chart colors */
+  --chart-down: #2dd4bf;
+  --chart-up: #60a5fa;
+  --chart-grid: rgba(235, 240, 245, 0.06);
+
+  /* Elevation & Scrollbar */
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-card: none;
+  --scrollbar-thumb: rgba(164, 174, 185, 0.32);
+  --scrollbar-thumb-hover: rgba(164, 174, 185, 0.50);
+  --backdrop: rgba(4, 6, 8, 0.65);
+
+  /* Browser chrome hints */
+  accent-color: var(--accent);
+}
+
+/* Drafting Paper — Light */
 .light {
-  /* Colors - Premium cool silver/slate background with frosted crisp white glass */
-  --bg-main: #e2e8f0;
-  --bg-body: #cbd5e1;
-  --bg-surface: #ffffff;
+  color-scheme: light;
 
-  /* Accents - Rich vibrant indigo/violet for light backgrounds */
-  --accent-primary: #7c3aed;
-  --accent-secondary: #4f46e5;
-  --accent-indigo: #6366f1;
-  --accent-fuchsia: #c026d3;
-  --accent-blue: #2563eb;
+  --canvas: #eef0f3;
+  --surface: #f7f8fa;
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-sunken: #f0f2f5;
 
-  /* Semantic */
-  --color-success: #16a34a;
-  --color-warning: #d97706;
-  --color-danger: #dc2626;
+  --surface-hover: rgba(17, 22, 28, 0.045);
+  --surface-active: rgba(17, 22, 28, 0.08);
 
-  /* Glass/Glassmorphism - Pure white frosted glass with crisp borders */
-  --glass-bg: rgba(255, 255, 255, 0.92);
-  --glass-border: rgba(0, 0, 0, 0.12);
-  --glass-border-light: rgba(0, 0, 0, 0.18);
-  --glass-highlight: rgba(0, 0, 0, 0.05);
+  --border: rgba(17, 22, 28, 0.09);
+  --border-strong: rgba(17, 22, 28, 0.16);
+  --border-input: rgba(17, 22, 28, 0.19);
 
-  /* Text - High contrast dark slate/navy */
-  --text-main: #0f172a;
-  --text-muted: rgba(15, 23, 42, 0.7);
-  --text-dim: rgba(15, 23, 42, 0.5);
-  --text-extra-dim: rgba(15, 23, 42, 0.3);
+  --text-primary: #11161c;
+  --text-secondary: #46515e;
+  --text-muted: #5c6876;
+
+  /* Single restrained accent: Deep Signal Teal (>= 5.2:1 on white) */
+  --accent: #0f766e;
+  --accent-solid: #0f766e;
+  --accent-solid-hover: #115e59;
+  --accent-subtle: rgba(15, 118, 110, 0.09);
+  --accent-border: rgba(15, 118, 110, 0.30);
+  --accent-text: #0f766e;
+  --on-accent: #ffffff;
+
+  /* Deliberate crisp ink primary button on light */
+  --btn-primary-bg: #11161c;
+  --btn-primary-hover: #242d38;
+  --btn-primary-fg: #ffffff;
+
+  /* Semantic tones calibrated to light paper */
+  --success: #059669;
+  --success-text: #047857;
+  --success-bg: rgba(5, 150, 105, 0.09);
+  --success-border: rgba(5, 150, 105, 0.26);
+
+  --warning: #d97706;
+  --warning-text: #b45309;
+  --warning-bg: rgba(217, 119, 6, 0.10);
+  --warning-border: rgba(217, 119, 6, 0.28);
+
+  --danger: #e11d48;
+  --danger-text: #be123c;
+  --danger-bg: rgba(225, 29, 72, 0.08);
+  --danger-border: rgba(225, 29, 72, 0.26);
+
+  --info: #2563eb;
+  --info-text: #1d4ed8;
+  --info-bg: rgba(37, 99, 235, 0.08);
+  --info-border: rgba(37, 99, 235, 0.25);
+
+  /* Telemetry chart colors */
+  --chart-down: #0f766e;
+  --chart-up: #2563eb;
+  --chart-grid: rgba(17, 22, 28, 0.07);
+
+  /* Elevation & Scrollbar */
+  --shadow-popover: 0 10px 28px rgba(17, 22, 28, 0.12), 0 1px 3px rgba(17, 22, 28, 0.06);
+  --shadow-card: 0 1px 2px rgba(17, 22, 28, 0.04);
+  --scrollbar-thumb: rgba(70, 81, 94, 0.34);
+  --scrollbar-thumb-hover: rgba(70, 81, 94, 0.54);
+  --backdrop: rgba(17, 22, 28, 0.38);
+
+  accent-color: var(--accent);
 }
 
 @layer base {
   html,
   body {
-    background-color: transparent !important;
+    background-color: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-main);
     min-height: 100vh;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--accent-subtle);
+    color: var(--text-primary);
+  }
+
+  /* Consistent accessible focus indicator */
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Native dialog scroll containment */
+  dialog {
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    max-width: none;
+    max-height: none;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: var(--backdrop);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  /* Native progress bar styling */
+  progress.proxlyte-progress {
+    appearance: none;
+    border: 0 solid;
+    border-radius: 9999px;
+    overflow: clip;
+    background-color: var(--surface-sunken);
+    height: 6px;
+    width: 100%;
+    --progress-bar-fill: var(--accent-solid);
+  }
+
+  progress.proxlyte-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  progress.proxlyte-progress::-webkit-progress-value {
+    background-color: var(--progress-bar-fill);
+    border-radius: 9999px;
+    transition: inline-size 180ms var(--ease-out);
+  }
+
+  progress.proxlyte-progress::-moz-progress-bar {
+    background-color: var(--progress-bar-fill);
+    border-radius: 9999px;
   }
 }
 
-@layer utilities {
-  .glass {
-    background: var(--glass-bg);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--glass-border);
-    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.15);
-  }
+/* Custom Scrollbars — Standard + Legacy WebKit fallback */
+.proxlyte-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
 
-  .glass-dark {
-    background: var(--glass-bg);
-    backdrop-filter: blur(40px);
-    -webkit-backdrop-filter: blur(40px);
-    border: 1px solid var(--glass-border);
+@supports not (scrollbar-color: auto) {
+  .proxlyte-scroll {
+    scrollbar-width: auto;
   }
-
-  /* ========================================================
-     INTELLIGENT LIGHT MODE COLOR & CONTRAST OVERRIDES
-     ======================================================== */
-
-  /* Text Colors: Make 300/400/500 shades darker and richer for crisp contrast on light backgrounds */
-  .light [class*="text-emerald-300"],
-  .light [class*="text-emerald-400"],
-  .light [class*="text-emerald-500"],
-  .light [class*="text-green-400"] {
-    color: #059669 !important; /* emerald-600 */
+  .proxlyte-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
   }
-
-  .light [class*="text-violet-300"],
-  .light [class*="text-violet-400"],
-  .light [class*="text-violet-500"] {
-    color: #6d28d9 !important; /* violet-700 */
-  }
-
-  .light [class*="text-indigo-300"],
-  .light [class*="text-indigo-400"],
-  .light [class*="text-indigo-500"] {
-    color: #4338ca !important; /* indigo-700 */
-  }
-
-  .light [class*="text-fuchsia-400"],
-  .light [class*="text-fuchsia-500"],
-  .light [class*="text-pink-400"] {
-    color: #a21caf !important; /* fuchsia-700 */
-  }
-
-  .light [class*="text-rose-400"],
-  .light [class*="text-rose-500"],
-  .light [class*="text-red-400"],
-  .light [class*="text-red-500"] {
-    color: #be123c !important; /* rose-700 */
-  }
-
-  .light [class*="text-amber-400"],
-  .light [class*="text-yellow-400"] {
-    color: #b45309 !important; /* amber-700 */
-  }
-
-  .light [class*="text-blue-400"],
-  .light [class*="text-blue-500"],
-  .light [class*="text-sky-400"] {
-    color: #1d4ed8 !important; /* blue-700 */
-  }
-
-  /* Badge / Button Background Tints: Increase opacity slightly for visibility on white */
-  .light [class*="bg-emerald-500/10"],
-  .light [class*="bg-emerald-400/10"],
-  .light [class*="bg-green-500/10"] {
-    background-color: rgba(16, 185, 129, 0.18) !important;
-  }
-  .light [class*="border-emerald-500/"],
-  .light [class*="border-emerald-400/"],
-  .light [class*="border-green-500/"] {
-    border-color: rgba(5, 150, 105, 0.35) !important;
-  }
-
-  .light [class*="bg-indigo-500/10"],
-  .light [class*="bg-indigo-400/10"] {
-    background-color: rgba(99, 102, 241, 0.15) !important;
-  }
-  .light [class*="border-indigo-500/"],
-  .light [class*="border-indigo-400/"] {
-    border-color: rgba(67, 56, 202, 0.35) !important;
-  }
-
-  .light [class*="bg-violet-500/10"],
-  .light [class*="bg-violet-400/10"] {
-    background-color: rgba(139, 92, 246, 0.15) !important;
-  }
-  .light [class*="border-violet-500/"],
-  .light [class*="border-violet-400/"] {
-    border-color: rgba(109, 40, 217, 0.35) !important;
-  }
-
-  .light [class*="bg-rose-500/10"],
-  .light [class*="bg-red-500/10"] {
-    background-color: rgba(244, 63, 94, 0.15) !important;
-  }
-  .light [class*="border-rose-500/"],
-  .light [class*="border-red-500/"] {
-    border-color: rgba(190, 18, 60, 0.35) !important;
-  }
-
-  .light [class*="bg-amber-500/10"],
-  .light [class*="bg-yellow-500/10"] {
-    background-color: rgba(245, 158, 11, 0.18) !important;
-  }
-  .light [class*="border-amber-500/"],
-  .light [class*="border-yellow-500/"] {
-    border-color: rgba(180, 83, 9, 0.35) !important;
-  }
-
-  .light [class*="bg-blue-500/10"],
-  .light [class*="bg-sky-500/10"] {
-    background-color: rgba(59, 130, 246, 0.15) !important;
-  }
-  .light [class*="border-blue-500/"],
-  .light [class*="border-sky-500/"] {
-    border-color: rgba(29, 78, 216, 0.35) !important;
-  }
-
-  /* Make sure inputs and cards have crisp borders and distinct backgrounds in Light Mode */
-  .light input,
-  .light select {
-    background-color: #ffffff !important;
-    border-color: rgba(0, 0, 0, 0.15) !important;
-    color: var(--text-main) !important;
-  }
-  .light input::placeholder {
-    color: rgba(15, 23, 42, 0.4) !important;
-  }
-
-  .light [class*="border-white/"]:not(button *) {
-    border-color: rgba(0, 0, 0, 0.1) !important;
-  }
-  
-  .light [class*="bg-white/1"],
-  .light [class*="bg-white/2"],
-  .light [class*="bg-white/3"],
-  .light [class*="bg-white/5"] {
-    background-color: rgba(255, 255, 255, 0.85) !important;
-  }
-
-  .light [class*="bg-black/"]:not(button *) {
-    background-color: rgba(241, 245, 249, 0.85) !important;
-  }
-
-  .light .bg-clip-text[class*="from-white"] {
-    --tw-gradient-from: #0f172a !important;
-    --tw-gradient-to: rgba(15, 23, 42, 0.6) !important;
-    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
-  }
-
-  .light [class*="text-white"]:not(button *):not([class*="from-"]):not([class*="bg-"]):not([class*="text-white/"]) {
-    color: var(--text-main) !important;
-  }
-
-  .light [class*="text-white/"]:not(button *) {
-    color: var(--text-muted) !important;
-  }
-
-  /* Make toggle switches crisp and visible when OFF in light mode */
-  .light button[class*="rounded-full"][class*="w-11"]:not([class*="bg-indigo-"]) {
-    background-color: #cbd5e1 !important; /* slate-300 */
-    border: 1px solid rgba(0, 0, 0, 0.15) !important;
-  }
-
-  /* Custom scrollbar for webkit */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  ::-webkit-scrollbar-track {
+  .proxlyte-scroll::-webkit-scrollbar-track {
     background: transparent;
   }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
+  .proxlyte-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+  .proxlyte-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
   }
+}
 
-  .light ::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.18);
+/* Screen-reader only helper */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Subtle live signal pulse only for actively connecting/reconnecting states */
+@keyframes signal-pulse {
+  0%, 100% {
+    opacity: 1;
   }
-  .light ::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 0, 0, 0.28);
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-signal {
+  animation: signal-pulse 1.4s ease-in-out infinite;
+}
+
+/* Crisp popover enter/exit for HeroUI / React Aria Select & Popover portals */
+@keyframes proxlyte-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes proxlyte-popover-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+}
+
+.proxlyte-popover[data-entering="true"] {
+  animation: proxlyte-popover-in 130ms var(--ease-out);
+}
+
+.proxlyte-popover[data-exiting="true"] {
+  animation: proxlyte-popover-out 90ms ease-in;
+}
+
+.proxlyte-select-indicator[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animate-signal,
+  .proxlyte-popover[data-entering="true"],
+  .proxlyte-popover[data-exiting="true"] {
+    animation: none;
+  }
+  progress.proxlyte-progress::-webkit-progress-value {
+    transition: none;
+  }
+}
+
+/* Atomic instant theme flip — prevents buttons/inputs lagging behind surfaces */
+html.theme-switching,
+html.theme-switching * {
+  transition-duration: 0s !important;
+}
+
+/* Windows High Contrast / Forced Colors resilience */
+@media (forced-colors: active) {
+  .proxlyte-surface,
+  dialog:modal > * {
+    border: 1px solid CanvasText;
+  }
+  :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
   }
 }

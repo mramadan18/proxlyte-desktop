@@ -1,340 +1,721 @@
 import { useRouter } from "next/router";
-import { memo, useState, useEffect } from "react";
-import { useTunnelStore, Tunnel } from "../../store/tunnelStore";
-import { useSettingsStore } from "../../store/settingsStore";
-import { normalizeDomain, parsePort } from "../../../shared/tunnelValidation";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ListBox, Popover } from "@heroui/react";
 import {
-  Play,
-  Square,
-  Trash2,
-  Link as LinkIcon,
-  Copy,
+  Activity,
+  AlertCircle,
+  ArrowRight,
   Check,
   ChevronDown,
+  ExternalLink,
+  Globe,
+  Play,
+  Square,
+  Terminal,
+  Trash2,
 } from "lucide-react";
+import { useTunnelStore, type Tunnel } from "../../store/tunnelStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { useToastStore } from "../../store/toastStore";
+import { normalizeDomain, parsePort } from "../../../shared/tunnelValidation";
 import {
-  Select,
-  ListBox,
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyButton,
   Input,
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-} from "@heroui/react";
+  Select,
+  StatusDot,
+  cn,
+} from "../ui";
 
 const DEFAULT_PORTS = ["3000", "5173", "8000", "8080", "5000"];
 
-export const TunnelItem = memo(function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
-  const customPorts = useSettingsStore((state) => state.settings.customPorts);
-  const customDomainsSetting = useSettingsStore((state) => state.settings.customDomains);
-  const updateTunnel = useTunnelStore((state) => state.updateTunnel);
-  const removeTunnel = useTunnelStore((state) => state.removeTunnel);
-  const toggleTunnelStatus = useTunnelStore((state) => state.toggleTunnelStatus);
-  const isAuthenticated = useTunnelStore((state) => state.isAuthenticated);
+interface TunnelItemProps {
+  tunnel: Tunnel;
+  index: number;
+}
 
-  const [copied, setCopied] = useState(false);
-  const [showPortDropdown, setShowPortDropdown] = useState(false);
-  const commonPorts = customPorts || DEFAULT_PORTS;
-
-  const isRunning = ["running", "starting", "reconnecting"].includes(tunnel.status);
-
-  const handleCopyLink = async () => {
-    if (tunnel.publicUrl) {
-      try {
-        await navigator.clipboard.writeText(tunnel.publicUrl);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      } catch (error) {
-        console.error("Could not copy tunnel URL", error);
-      }
-    }
-  };
-
-  const customDomains = customDomainsSetting || [];
-  const validCustomDomain = Boolean(tunnel.baseDomain && customDomains.includes(tunnel.baseDomain) &&
-    normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join(".")));
+export const TunnelItem = memo(function TunnelItem({ tunnel, index }: TunnelItemProps) {
   const router = useRouter();
+  const customPorts = useSettingsStore((s) => s.settings.customPorts);
+  const customDomainsSetting = useSettingsStore((s) => s.settings.customDomains);
+  const updateSetting = useSettingsStore((s) => s.updateSetting);
+  const updateTunnel = useTunnelStore((s) => s.updateTunnel);
+  const removeTunnel = useTunnelStore((s) => s.removeTunnel);
+  const restoreTunnel = useTunnelStore((s) => s.restoreTunnel);
+  const toggleTunnelStatus = useTunnelStore((s) => s.toggleTunnelStatus);
+  const isAuthenticated = useTunnelStore((s) => s.isAuthenticated);
+  const isCloudflaredInstalled = useTunnelStore((s) => s.isCloudflaredInstalled);
+  const loginCloudflared = useTunnelStore((s) => s.loginCloudflared);
+
+  const parsedPort = parsePort(tunnel.port);
+  const duplicatePortCount = useTunnelStore((s) => {
+    if (!parsedPort) return 0;
+    return s.tunnels.filter((t) => t.id !== tunnel.id && parsePort(t.port) === parsedPort)
+      .length;
+  });
+
   const [mounted, setMounted] = useState(false);
+  const [portMenuOpen, setPortMenuOpen] = useState(false);
+  const [useOneOffDomain, setUseOneOffDomain] = useState(false);
+  const [subdomainHint, setSubdomainHint] = useState("");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const portWrapperRef = useRef<HTMLDivElement>(null);
+  const portPopoverRef = useRef<HTMLDivElement>(null);
+  const labelInputId = useId();
+  const portInputId = useId();
+  const modeSelectId = useId();
+  const subdomainInputId = useId();
+
+  const commonPorts = customPorts?.length ? customPorts : DEFAULT_PORTS;
+  const customDomains = customDomainsSetting || [];
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    if (!portMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        !portWrapperRef.current?.contains(target) &&
+        !portPopoverRef.current?.contains(target)
+      ) {
+        setPortMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [portMenuOpen]);
+
+  const isActive =
+    tunnel.status === "running" ||
+    tunnel.status === "starting" ||
+    tunnel.status === "reconnecting";
+
+  const showOneOffInput = customDomains.length === 0 || useOneOffDomain;
+
+  const fullCustomHostname = useMemo(() => {
+    if (tunnel.domainType !== "custom") return undefined;
+    if (showOneOffInput) {
+      return normalizeDomain(tunnel.baseDomain);
+    }
+    if (!tunnel.baseDomain) return undefined;
+    return normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join("."));
+  }, [tunnel.domainType, tunnel.subdomain, tunnel.baseDomain, showOneOffInput]);
+
+  const canSaveOneOffDomain = Boolean(
+    showOneOffInput &&
+      fullCustomHostname &&
+      !customDomains.includes(fullCustomHostname),
+  );
+
+  const blockingIssue = useMemo(() => {
+    if (!isCloudflaredInstalled) return "Install cloudflared and add it to PATH before publishing.";
+    if (!parsedPort) return "Enter a valid local port between 1 and 65535.";
+    if (tunnel.domainType === "custom") {
+      if (!isAuthenticated) return "Sign in to Cloudflare to publish custom domains.";
+      if (!tunnel.baseDomain.trim()) {
+        return showOneOffInput
+          ? "Enter a hostname such as api.example.com."
+          : "Select a saved domain or type a one-off hostname.";
+      }
+      if (!fullCustomHostname) {
+        return showOneOffInput
+          ? "Enter a valid hostname without protocol or port (e.g. api.example.com)."
+          : "Enter a valid subdomain (letters, numbers, and hyphens).";
+      }
+    }
+    return null;
+  }, [
+    isCloudflaredInstalled,
+    parsedPort,
+    tunnel.domainType,
+    isAuthenticated,
+    tunnel.baseDomain,
+    showOneOffInput,
+    fullCustomHostname,
+  ]);
+
+  const handleSaveOneOffDomain = () => {
+    if (!fullCustomHostname || customDomains.includes(fullCustomHostname)) return;
+    updateSetting("customDomains", [...customDomains, fullCustomHostname]);
+    updateTunnel(tunnel.id, { subdomain: "", baseDomain: fullCustomHostname });
+    setUseOneOffDomain(false);
+    useToastStore.getState().pushToast({
+      tone: "success",
+      title: `Saved ${fullCustomHostname} to Domains`,
+      durationMs: 2600,
+    });
+  };
+
+  const canPublish = blockingIssue === null;
+  const displayName =
+    tunnel.label?.trim() || (parsedPort ? `localhost:${parsedPort}` : "New tunnel");
+
+  const handlePublishToggle = () => {
+    void toggleTunnelStatus(tunnel.id);
+  };
+
+  const handleDeleteClick = () => {
+    if (isActive) {
+      setConfirmDeleteOpen(true);
+      return;
+    }
+    const snapshot = { ...tunnel };
+    removeTunnel(tunnel.id);
+    useToastStore.getState().pushToast({
+      tone: "neutral",
+      title: `Removed ${snapshot.label?.trim() ? `"${snapshot.label.trim()}"` : `port ${snapshot.port || "tunnel"}`}`,
+      durationMs: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => restoreTunnel(snapshot, index),
+      },
+    });
+  };
+
+  const handleConfirmDeleteRunning = async () => {
+    try {
+      await window.api?.stopTunnel(tunnel.id);
+    } catch {
+      // Proceed to remove local configuration only if stop fails
+    }
+    removeTunnel(tunnel.id);
+    useToastStore.getState().pushToast({
+      tone: "neutral",
+      title: "Tunnel stopped and removed",
+      durationMs: 3000,
+    });
+  };
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    try {
+      const ok = await loginCloudflared();
+      useToastStore.getState().pushToast(
+        ok
+          ? { tone: "success", title: "Cloudflare account connected" }
+          : { tone: "warning", title: "Cloudflare sign-in cancelled" },
+      );
+    } catch {
+      useToastStore.getState().pushToast({
+        tone: "danger",
+        title: "Cloudflare sign-in failed",
+        description: "Verify cloudflared is installed and reachable.",
+      });
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   if (!mounted) {
     return (
-      <div className="p-4 sm:p-5 rounded-2xl h-[100px] md:h-[74px] bg-slate-50/90 dark:bg-white/2 border border-slate-200 dark:border-white/10 animate-pulse" />
+      <div className="h-29 rounded-xl border border-(--border) bg-(--surface-card)" />
     );
   }
 
+  const statusTone =
+    tunnel.status === "running"
+      ? "live"
+      : tunnel.status === "starting" || tunnel.status === "reconnecting"
+        ? "connecting"
+        : tunnel.status === "error"
+          ? "error"
+          : "idle";
+
+  const statusLabel =
+    tunnel.status === "running"
+      ? "Live"
+      : tunnel.status === "starting"
+        ? "Starting"
+        : tunnel.status === "reconnecting"
+          ? "Reconnecting"
+          : tunnel.status === "error"
+            ? "Error"
+            : "Stopped";
+
   return (
-    <div
-      className={`p-4 sm:p-5 rounded-2xl flex flex-col md:flex-row md:items-center gap-4 transition-all duration-300 ${
-        isRunning
-          ? "bg-emerald-500/3 dark:bg-emerald-500/2 border border-emerald-500/35 dark:border-emerald-500/25 shadow-[0_4px_20px_rgba(16,185,129,0.06)] dark:shadow-[0_0_15px_rgba(16,185,129,0.08)]"
-          : "bg-slate-50/90 dark:bg-white/2 border border-slate-200 dark:border-white/10 shadow-[0_2px_8px_rgba(0,0,0,0.02)] dark:shadow-none hover:shadow-[0_4px_16px_rgba(0,0,0,0.05)]"
-      }`}
-    >
-      {isRunning ? (
-        <>
-          {/* === RUNNING STATE UI === */}
-          <div className="flex-1 flex flex-col sm:flex-row items-start sm:items-center gap-3 min-w-0">
-            {/* Live Badge */}
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-semibold shrink-0">
-              {tunnel.status !== "running" ? (
-                <div className="relative flex h-2 w-2">
-                  <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </div>
-              ) : (
-                <div className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </div>
+    <>
+      <article
+        className={cn(
+          "rounded-xl border bg-(--surface-card) shadow-(--shadow-card) transition-colors duration-150",
+          tunnel.status === "running" && "border-(--success-border)",
+          (tunnel.status === "starting" || tunnel.status === "reconnecting") &&
+            "border-(--warning-border)",
+          tunnel.status === "error" && "border-(--danger-border)",
+          tunnel.status === "stopped" && "border-(--border) hover:border-(--border-strong)",
+        )}
+      >
+        {/* Header: plain clear title, status, and primary action */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-(--border)">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <StatusDot tone={statusTone} />
+            <span
+              className={cn(
+                "text-[13px] font-medium text-(--text-primary) truncate",
+                !tunnel.label?.trim() && "font-mono tabular-nums",
               )}
-              {tunnel.status === "reconnecting"
-                ? "Reconnecting..."
-                : tunnel.status === "starting"
-                ? "Starting..."
-                : `Live on Port ${tunnel.port || "3000"}`}
-            </div>
+            >
+              {displayName}
+            </span>
+            <Badge
+              tone={
+                tunnel.status === "running"
+                  ? "success"
+                  : tunnel.status === "starting" || tunnel.status === "reconnecting"
+                    ? "warning"
+                    : tunnel.status === "error"
+                      ? "danger"
+                      : "neutral"
+              }
+            >
+              {statusLabel}
+            </Badge>
+          </div>
 
-            <div className="hidden sm:flex text-(--text-muted)/50">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isActive ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void router.push(`/inspector?tunnel=${encodeURIComponent(tunnel.id)}`)}
+                  aria-label="Inspect tunnel traffic"
+                >
+                  <Activity className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span className="hidden sm:inline">Inspect</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void router.push(`/logs?tunnel=${encodeURIComponent(tunnel.id)}`)}
+                  aria-label="View tunnel logs"
+                >
+                  <Terminal className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span className="hidden sm:inline">Logs</span>
+                </Button>
+                <Button variant="danger" size="sm" onClick={handlePublishToggle}>
+                  <Square className="w-3 h-3 fill-current" strokeWidth={1.75} />
+                  <span>Stop</span>
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="accent"
+                size="sm"
+                disabled={!canPublish}
+                onClick={handlePublishToggle}
+                title={blockingIssue ?? "Start publishing this tunnel"}
               >
-                <path d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
-            </div>
+                <Play className="w-3 h-3 fill-current" strokeWidth={1.75} />
+                <span>Publish</span>
+              </Button>
+            )}
 
-            {/* Public URL Display */}
-            {tunnel.publicUrl && (
-              <div className="flex items-center gap-2 text-emerald-400 text-sm font-medium flex-1 min-w-0 transition-colors">
-                <LinkIcon size={14} className="shrink-0" />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={handleDeleteClick}
+              aria-label={`Remove ${displayName}`}
+              title="Remove tunnel"
+              className="text-(--text-muted) hover:text-(--danger-text) hover:bg-(--danger-bg)"
+            >
+              <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+            </Button>
+          </div>
+        </div>
+
+        {/* Body: active route strip OR honest editable fields */}
+        {isActive ? (
+          <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+              <span className="inline-flex items-center rounded-md border border-(--border) bg-(--surface-sunken) px-2.5 py-1 font-mono text-[12px] font-medium tabular-nums text-(--text-primary)">
+                localhost:{tunnel.port}
+              </span>
+              <ArrowRight
+                aria-hidden="true"
+                className="w-3.5 h-3.5 text-(--text-muted) shrink-0"
+                strokeWidth={1.75}
+              />
+              {tunnel.publicUrl ? (
                 <a
                   href={tunnel.publicUrl}
                   onClick={(e) => {
                     e.preventDefault();
-                    if (
-                      typeof window !== "undefined" &&
-                      window.api &&
-                      window.api.openExternal
-                    ) {
-                      window.api.openExternal(tunnel.publicUrl!);
-                    }
+                    void window.api?.openExternal(tunnel.publicUrl!);
                   }}
-                  className="truncate hover:underline cursor-pointer flex-1 min-w-0 text-emerald-400"
+                  className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-(--accent-text) hover:underline truncate min-w-0 max-w-full"
                   title="Open in default browser"
                 >
-                  {tunnel.publicUrl?.replace("https://", "")}
+                  <span className="truncate">{tunnel.publicUrl.replace("https://", "")}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
                 </a>
-                <button
-                  onClick={handleCopyLink}
-                  className="p-1.5 hover:bg-emerald-400/20 active:scale-95 rounded-md transition-all shrink-0"
-                  title="Copy link"
+              ) : (
+                <span className="text-[12px] text-(--text-secondary)">
+                  {tunnel.status === "reconnecting"
+                    ? "Re-establishing Cloudflare edge connection"
+                    : "Provisioning public URL"}
+                </span>
+              )}
+            </div>
+
+            {tunnel.publicUrl && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <CopyButton
+                  getText={() => tunnel.publicUrl ?? ""}
+                  label="Copy URL"
+                  copiedLabel="Copied"
+                  ariaLabel="Copy public tunnel URL"
+                  toastTitle="Tunnel URL copied"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void window.api?.openExternal(tunnel.publicUrl!)}
+                  aria-label="Open tunnel URL in browser"
                 >
-                  {copied ? (
-                    <Check
-                      size={14}
-                      className="text-emerald-400 animate-in zoom-in duration-200"
-                    />
-                  ) : (
-                    <Copy size={14} />
-                  )}
-                </button>
+                  <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span className="hidden sm:inline">Open</span>
+                </Button>
               </div>
             )}
           </div>
-
-          <div className="flex items-center justify-end w-full sm:w-auto shrink-0 mt-2 sm:mt-0">
-            <button
-              onClick={() => toggleTunnelStatus(tunnel.id)}
-              className="flex items-center justify-center gap-2 px-6 h-10 rounded-xl text-sm font-bold transition-all w-full sm:w-auto bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 border border-rose-500/20 shadow-[0_0_10px_rgba(244,63,94,0.1)] hover:shadow-[0_0_15px_rgba(244,63,94,0.2)]"
-            >
-              <Square size={14} fill="currentColor" />
-              Stop
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          {/* === STOPPED STATE UI === */}
-          {tunnel.status === "error" && (
-            <div className="text-rose-400 text-xs mb-2 bg-rose-500/10 px-3 py-2 rounded-lg border border-rose-500/20">
-              {tunnel.error || "Failed to start tunnel. Check configuration or logs."}
-            </div>
-          )}
-          <div className="flex-1 flex flex-col md:flex-row gap-4">
-            <Popover
-              isOpen={showPortDropdown}
-              onOpenChange={setShowPortDropdown}
-            >
-              <PopoverTrigger>
-                <div className="relative w-full md:max-w-[120px] shrink-0 flex items-center">
-                  <Input
-                    type="text"
-                    placeholder="Port"
-                    value={tunnel.port}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateTunnel(tunnel.id, { port: e.target.value });
-                    }}
-                    className="w-full h-10 rounded-xl bg-black/5 dark:bg-white/5 border border-black/15 dark:border-white/10 hover:border-black/25 dark:hover:border-white/20 focus-within:border-emerald-500/50 transition-all pl-4 pr-8 text-sm outline-none text-(--text-main) placeholder:text-neutral-400 dark:placeholder:text-white/20 font-medium"
-                  />
-                  <div className="absolute right-3 pointer-events-none text-(--text-muted)/50">
-                    <ChevronDown
-                      size={14}
-                      className={`transition-transform duration-300 ${showPortDropdown ? "rotate-180" : ""}`}
-                    />
-                  </div>
-                </div>
-              </PopoverTrigger>
-              <PopoverContent
-                placement="bottom start"
-                offset={8}
-                className="bg-(--bg-surface) border border-(--glass-border-light) rounded-xl shadow-2xl p-1 min-w-[120px] max-h-48 overflow-y-auto"
+        ) : (
+          <div className="px-4 py-3.5 flex flex-col gap-3">
+            {/* Full-width error banner */}
+            {tunnel.status === "error" && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-(--danger-border) bg-(--danger-bg) px-3.5 py-2.5 text-[12px] text-(--danger-text)"
               >
-                <ListBox
-                  aria-label="Common Ports"
-                  onAction={(key) => {
-                    updateTunnel(tunnel.id, { port: key as string });
-                    setShowPortDropdown(false);
-                  }}
-                  className="p-0"
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.6} />
+                  <span className="wrap-break-word leading-5">
+                    {tunnel.error || "Failed to start tunnel. Review the console logs for details."}
+                  </span>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void router.push(`/logs?tunnel=${encodeURIComponent(tunnel.id)}`)}
+                  className="h-7 px-2.5 text-xs shrink-0"
                 >
-                  {commonPorts.map((port) => (
-                    <ListBox.Item key={port} id={port} textValue={port}>
-                      {port}
-                    </ListBox.Item>
-                  ))}
-                </ListBox>
-              </PopoverContent>
-            </Popover>
+                  View logs
+                </Button>
+              </div>
+            )}
 
-            <div className="flex gap-2 w-full">
-              <Select
-                aria-label="Domain Type"
-                selectedKey={tunnel.domainType}
-                onSelectionChange={(key) => {
-                  const val = key as "random" | "custom";
-                  if (val) {
+            {/* Three honest, clearly labeled editable fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_124px_164px] gap-3 items-start">
+              {/* Name */}
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <label
+                  htmlFor={labelInputId}
+                  className="text-[12px] font-medium text-(--text-secondary)"
+                >
+                  Name <span className="text-(--text-muted) font-normal">(optional)</span>
+                </label>
+                <Input
+                  id={labelInputId}
+                  value={tunnel.label ?? ""}
+                  onChange={(e) => updateTunnel(tunnel.id, { label: e.target.value })}
+                  placeholder="e.g. API, Frontend"
+                />
+              </div>
+
+              {/* Port with HeroUI Popover + ListBox suggestions */}
+              <div className="relative flex flex-col gap-1.5">
+                <label
+                  htmlFor={portInputId}
+                  className="text-[12px] font-medium text-(--text-secondary)"
+                >
+                  Local port
+                </label>
+                <div ref={portWrapperRef} className="relative flex items-center">
+                  <Input
+                    id={portInputId}
+                    mono
+                    inputMode="numeric"
+                    placeholder="3000"
+                    invalid={Boolean(tunnel.port.trim() && !parsedPort)}
+                    value={tunnel.port}
+                    aria-expanded={portMenuOpen}
+                    onChange={(e) => updateTunnel(tunnel.id, { port: e.target.value.trim() })}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setPortMenuOpen(true);
+                      } else if (e.key === "Escape") {
+                        setPortMenuOpen(false);
+                      }
+                    }}
+                    className="pe-8"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Choose saved port"
+                    aria-expanded={portMenuOpen}
+                    onClick={() => setPortMenuOpen((prev) => !prev)}
+                    className="absolute inset-e-1 flex h-7 w-7 items-center justify-center rounded-md text-(--text-muted) hover:text-(--text-primary) hover:bg-(--surface-hover) cursor-pointer"
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "w-3.5 h-3.5 transition-transform duration-150",
+                        portMenuOpen && "rotate-180",
+                      )}
+                      strokeWidth={1.75}
+                    />
+                  </button>
+                </div>
+
+                <Popover.Content
+                  ref={portPopoverRef}
+                  triggerRef={portWrapperRef}
+                  isOpen={portMenuOpen}
+                  onOpenChange={setPortMenuOpen}
+                  placement="bottom start"
+                  offset={6}
+                  isNonModal
+                  shouldCloseOnInteractOutside={(el) =>
+                    !portWrapperRef.current?.contains(el)
+                  }
+                  className="proxlyte-popover z-50 min-w-[max(var(--trigger-width),140px)] max-h-56 overflow-y-auto rounded-lg border border-(--border-strong) bg-(--surface-elevated) p-1 text-(--text-primary) shadow-(--shadow-popover) outline-none proxlyte-scroll"
+                >
+                  <ListBox
+                    aria-label="Saved port suggestions"
+                    selectionMode="single"
+                    disallowEmptySelection
+                    selectedKeys={tunnel.port ? [tunnel.port] : []}
+                    onSelectionChange={(keys) => {
+                      if (keys === "all") return;
+                      const selected = Array.from(keys)[0];
+                      if (selected !== undefined) {
+                        updateTunnel(tunnel.id, { port: String(selected) });
+                      }
+                      setPortMenuOpen(false);
+                    }}
+                    onAction={(key) => {
+                      updateTunnel(tunnel.id, { port: String(key) });
+                      setPortMenuOpen(false);
+                    }}
+                    className="flex flex-col gap-0.5 outline-none"
+                  >
+                    {commonPorts.map((port) => (
+                      <ListBox.Item
+                        key={port}
+                        id={port}
+                        textValue={port}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 font-mono text-[12px] tabular-nums outline-none select-none cursor-pointer",
+                          "transition-colors duration-100",
+                          "text-(--text-secondary)",
+                          "data-[hovered=true]:bg-(--surface-hover) data-[hovered=true]:text-(--text-primary)",
+                          "data-[focused=true]:bg-(--surface-active) data-[focused=true]:text-(--text-primary)",
+                          "data-[selected=true]:bg-(--accent-subtle) data-[selected=true]:text-(--accent-text) data-[selected=true]:font-medium",
+                        )}
+                      >
+                        {({ isSelected }) => (
+                          <>
+                            <span>{port}</span>
+                            {isSelected && (
+                              <Check
+                                aria-hidden="true"
+                                className="w-3.5 h-3.5 shrink-0 text-(--accent-text)"
+                                strokeWidth={2}
+                              />
+                            )}
+                          </>
+                        )}
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Popover.Content>
+              </div>
+
+              {/* Domain mode */}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor={modeSelectId}
+                  className="text-[12px] font-medium text-(--text-secondary)"
+                >
+                  Domain
+                </label>
+                <Select
+                  id={modeSelectId}
+                  ariaLabel="Domain mode"
+                  value={tunnel.domainType}
+                  options={[
+                    { value: "random", label: "Quick link" },
+                    { value: "custom", label: "Custom domain" },
+                  ]}
+                  onValueChange={(next) => {
+                    const val = next as "random" | "custom";
+                    setSubdomainHint("");
                     updateTunnel(tunnel.id, {
                       domainType: val,
-                      baseDomain:
-                        val === "custom" ? customDomains[0] || "" : "",
+                      baseDomain: val === "custom" ? customDomains[0] || "" : "",
                     });
-                  }
-                }}
-                className="basis-2/5 min-w-40"
-              >
-                <Select.Trigger className="h-10 min-h-10 rounded-xl bg-black/5 dark:bg-white/5 border border-black/15 dark:border-white/10 hover:border-black/25 dark:hover:border-white/20 data-[hover=true]:border-black/25 data-[hover=true]:dark:border-white/20 data-[focus-visible=true]:border-emerald-500/50 data-[open=true]:border-emerald-500/50 transition-all px-3 flex items-center justify-between outline-none">
-                  <Select.Value className="text-(--text-main) text-sm font-medium" />
-                  <Select.Indicator className="text-black/40 dark:text-white/40" />
-                </Select.Trigger>
-                <Select.Popover className="bg-(--bg-surface) border border-(--glass-border-light) rounded-xl shadow-2xl p-1 min-w-[160px]">
-                  <ListBox className="p-0">
-                    <ListBox.Item id="random" textValue="Random Link">
-                      Random Link
-                    </ListBox.Item>
-                    <ListBox.Item
-                      id="custom"
-                      textValue="Custom Domain"
-                      isDisabled={!isAuthenticated}
-                    >
-                      Custom Domain {!isAuthenticated ? "(Requires Auth)" : ""}
-                    </ListBox.Item>
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-
-              {tunnel.domainType === "custom" && customDomains.length > 0 && (
-                <div className="flex-1 flex items-center border border-black/15 dark:border-white/10 rounded-xl bg-black/5 dark:bg-white/5 overflow-hidden focus-within:border-emerald-500/50 focus-within:bg-black/10 dark:focus-within:bg-white/10 transition-all h-10">
-                  <Input
-                    type="text"
-                    placeholder="app"
-                    value={tunnel.subdomain}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      const val = e.target.value;
-                      if (/^[a-z0-9-]*$/.test(val)) {
-                        updateTunnel(tunnel.id, { subdomain: val });
-                      }
-                    }}
-                    className="w-full px-3 text-sm outline-none bg-transparent text-(--text-main) placeholder:text-neutral-400 dark:placeholder-neutral-500 min-w-0"
-                  />
-                  <span className="text-(--text-muted) px-1 text-sm font-medium">
-                    .
-                  </span>
-                  <Select
-                    aria-label="Base Domain"
-                    selectedKey={tunnel.baseDomain}
-                    onSelectionChange={(key) => {
-                      const val = key as string;
-                      if (val) {
-                        updateTunnel(tunnel.id, { baseDomain: val });
-                      }
-                    }}
-                    className="flex-1 max-w-[140px]"
-                  >
-                    <Select.Trigger className="h-10 min-h-10 rounded-none border-none bg-transparent hover:bg-black/5 dark:hover:bg-white/5 data-[hover=true]:bg-black/5 dark:data-[hover=true]:bg-white/5 transition-all shadow-none px-2 flex items-center justify-between outline-none">
-                      <Select.Value className="text-(--text-main) text-sm font-semibold text-left truncate" />
-                      <Select.Indicator className="text-black/40 dark:text-white/40 ml-1" />
-                    </Select.Trigger>
-                    <Select.Popover className="bg-(--bg-surface) border border-(--glass-border-light) rounded-xl shadow-2xl p-1 min-w-[180px]">
-                      <ListBox className="p-0">
-                        {customDomains.map((d) => (
-                          <ListBox.Item
-                            key={d}
-                            id={d}
-                            textValue={d}
-                            className="text-(--text-main) data-[hovered=true]:bg-indigo-50 data-[focused=true]:bg-indigo-50 dark:data-[hovered=true]:bg-white/5 dark:data-[focused=true]:bg-white/5 p-2 rounded-lg cursor-pointer outline-none transition-colors"
-                          >
-                            {d}
-                          </ListBox.Item>
-                        ))}
-                      </ListBox>
-                    </Select.Popover>
-                  </Select>
-                </div>
-              )}
-
-              {tunnel.domainType === "custom" && customDomains.length === 0 && (
-                <button
-                  onClick={() => router.push("/domains")}
-                  className="flex-1 px-4 rounded-xl text-sm font-medium transition-all h-10 border bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20 whitespace-nowrap overflow-hidden text-ellipsis text-left flex items-center justify-between group"
-                >
-                  Setup Domain
-                  <span className="ml-2 transition-transform group-hover:translate-x-1">
-                    →
-                  </span>
-                </button>
-              )}
+                  }}
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Buttons */}
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end mt-2 sm:mt-0">
-            <button
-              onClick={() => toggleTunnelStatus(tunnel.id)}
-              disabled={!parsePort(tunnel.port) || (tunnel.domainType === "custom" && (!validCustomDomain || !isAuthenticated))}
-              className="flex items-center justify-center gap-2 px-6 h-10 rounded-xl text-sm font-bold transition-all w-full sm:w-auto disabled:opacity-50 bg-black/5 dark:bg-white/5 text-(--text-main) border border-black/15 dark:border-white/10 hover:bg-black/10 dark:hover:bg-white/10 hover:border-emerald-500/30"
-            >
-              <Play size={14} fill="currentColor" />
-              Publish
-            </button>
+            {/* Custom hostname row — works for one-off or saved domains */}
+            {tunnel.domainType === "custom" && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor={subdomainInputId}
+                    className="text-[12px] font-medium text-(--text-secondary)"
+                  >
+                    Custom hostname
+                  </label>
+                  {customDomains.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubdomainHint("");
+                        if (useOneOffDomain) {
+                          setUseOneOffDomain(false);
+                          updateTunnel(tunnel.id, {
+                            baseDomain: customDomains[0] || "",
+                            subdomain: "",
+                          });
+                        } else {
+                          setUseOneOffDomain(true);
+                          updateTunnel(tunnel.id, {
+                            baseDomain: [tunnel.subdomain, tunnel.baseDomain]
+                              .filter(Boolean)
+                              .join("."),
+                            subdomain: "",
+                          });
+                        }
+                      }}
+                      className="text-[11px] font-medium text-(--accent-text) hover:underline cursor-pointer"
+                    >
+                      {useOneOffDomain ? "Use saved domain" : "Type one-off hostname"}
+                    </button>
+                  )}
+                </div>
 
-            <button
-              onClick={() => removeTunnel(tunnel.id)}
-              className="flex items-center justify-center w-10 h-10 rounded-xl transition-all text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
-            >
-              <Trash2 size={16} />
-            </button>
+                {showOneOffInput ? (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <Globe
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-(--text-muted)"
+                        strokeWidth={1.6}
+                      />
+                      <Input
+                        id={subdomainInputId}
+                        mono
+                        placeholder="e.g. api.example.com"
+                        value={tunnel.baseDomain}
+                        invalid={Boolean(tunnel.baseDomain.trim() && !fullCustomHostname)}
+                        onChange={(e) => {
+                          setSubdomainHint("");
+                          updateTunnel(tunnel.id, {
+                            subdomain: "",
+                            baseDomain: e.target.value.trim().toLowerCase(),
+                          });
+                        }}
+                        className="ps-9"
+                      />
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={!canSaveOneOffDomain}
+                      onClick={handleSaveOneOffDomain}
+                      title="Save this domain for quick reuse later"
+                    >
+                      Save
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex h-9 items-center overflow-hidden rounded-lg border border-(--border-input) bg-(--surface-sunken) focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/35">
+                    <input
+                      id={subdomainInputId}
+                      type="text"
+                      placeholder="subdomain (optional)"
+                      value={tunnel.subdomain}
+                      onChange={(e) => {
+                        const raw = e.target.value.toLowerCase();
+                        if (/^[a-z0-9-]*$/.test(raw)) {
+                          setSubdomainHint("");
+                          updateTunnel(tunnel.id, { subdomain: raw });
+                        } else {
+                          setSubdomainHint("Use lowercase letters, numbers, and hyphens only.");
+                        }
+                      }}
+                      className="h-full min-w-25 flex-1 bg-transparent px-3 font-mono text-[12px] text-(--text-primary) placeholder:text-(--text-muted) outline-none focus-visible:outline-none"
+                    />
+                    <span aria-hidden="true" className="text-(--text-muted) font-mono text-[12px] px-0.5">
+                      .
+                    </span>
+                    <Select
+                      ariaLabel="Base domain"
+                      variant="embedded"
+                      mono
+                      placement="bottom end"
+                      value={tunnel.baseDomain}
+                      options={customDomains.map((domain) => ({ value: domain, label: domain }))}
+                      onValueChange={(domain) => updateTunnel(tunnel.id, { baseDomain: domain })}
+                      triggerClassName="max-w-45"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Inline validation / warnings — shown only when relevant */}
+            {(subdomainHint || blockingIssue || duplicatePortCount > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="flex flex-col gap-0.5">
+                  {subdomainHint && (
+                    <span className="text-(--warning-text)">{subdomainHint}</span>
+                  )}
+                  {blockingIssue && tunnel.status !== "error" && (
+                    <span className="text-(--text-secondary)">{blockingIssue}</span>
+                  )}
+                  {duplicatePortCount > 0 && parsedPort && (
+                    <span className="text-(--warning-text)">
+                      Port {parsedPort} is also configured on {duplicatePortCount}{" "}
+                      {duplicatePortCount === 1 ? "other tunnel" : "other tunnels"}.
+                    </span>
+                  )}
+                </div>
+
+                {tunnel.domainType === "custom" && !isAuthenticated && isCloudflaredInstalled && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={signingIn}
+                    onClick={() => void handleSignIn()}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    {signingIn ? "Signing in..." : "Sign in to Cloudflare"}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
-        </>
-      )}
-    </div>
+        )}
+      </article>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Stop and remove tunnel"
+        description={`"${displayName}" is currently active. Removing it will close the public URL immediately.`}
+        confirmLabel="Stop and remove"
+        tone="danger"
+        onConfirm={() => void handleConfirmDeleteRunning()}
+      />
+    </>
   );
 });

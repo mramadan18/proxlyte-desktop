@@ -4,17 +4,29 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import type { IpcMainEvent } from "electron";
 import log from "electron-log";
 
-// Configure logging for updates
+// Configure logging and silent background update behavior
 autoUpdater.logger = log;
 // @ts-ignore
 autoUpdater.logger.transports.file.level = "info";
+autoUpdater.autoDownload = true;
+autoUpdater.autoInstallOnAppQuit = true;
+
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 export class UpdateManager {
   private mainWindow: BrowserWindow;
+  private checkTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(window: BrowserWindow, private readonly isTrusted: (event: IpcMainEvent) => boolean) {
     this.mainWindow = window;
     this.setupHandlers();
+    this.startPeriodicChecks();
+  }
+
+  private startPeriodicChecks() {
+    if (!app.isPackaged || process.env.NODE_ENV !== "production") return;
+    this.checkTimer = setInterval(() => this.check(), UPDATE_CHECK_INTERVAL_MS);
+    this.checkTimer.unref?.();
   }
 
   private setupHandlers() {
@@ -24,11 +36,11 @@ export class UpdateManager {
     });
 
     autoUpdater.on("update-available", (info) => {
-      this.sendStatusToWindow("Update available.");
+      this.sendStatusToWindow("Update available. Downloading in background...");
       this.sendToWindow("update-available", info);
     });
 
-    autoUpdater.on("update-not-available", (info) => {
+    autoUpdater.on("update-not-available", () => {
       this.sendStatusToWindow("Update not available.");
       this.sendToWindow("update-not-available");
     });
@@ -39,25 +51,24 @@ export class UpdateManager {
     });
 
     autoUpdater.on("download-progress", (progressObj) => {
-      let log_message = "Download speed: " + progressObj.bytesPerSecond;
-      log_message = log_message + " - Downloaded " + progressObj.percent + "%";
-      log_message =
-        log_message +
-        " (" +
+      const logMessage =
+        "Download speed: " +
+        progressObj.bytesPerSecond +
+        " - Downloaded " +
+        progressObj.percent +
+        "% (" +
         progressObj.transferred +
         "/" +
         progressObj.total +
         ")";
-      this.sendStatusToWindow(log_message);
+      this.sendStatusToWindow(logMessage);
 
-      // Send detailed progress to renderer
       this.sendToWindow("update-download-progress", progressObj);
     });
 
     autoUpdater.on("update-downloaded", (info) => {
-      this.sendStatusToWindow("Update downloaded");
-      // Notify renderer that update is ready to install
-      this.sendToWindow("update-downloaded");
+      this.sendStatusToWindow("Update downloaded and ready to install on restart.");
+      this.sendToWindow("update-downloaded", info);
     });
 
     // Handle IPC from renderer
@@ -73,15 +84,21 @@ export class UpdateManager {
 
     ipcMain.on("install-update", (event) => {
       if (!this.isTrusted(event)) return;
-      // isSilent: false, isForceRunAfter: true (ensure app restarts after installer completes)
-      autoUpdater.quitAndInstall(false, true);
+      // Silent background NSIS install followed by automatic relaunch
+      autoUpdater.quitAndInstall(true, true);
     });
   }
 
   public check() {
-    // Only check for updates in production when packaged
     if (app.isPackaged && process.env.NODE_ENV === "production") {
-      void autoUpdater.checkForUpdatesAndNotify().catch((error) => log.error(error));
+      void autoUpdater.checkForUpdates().catch((error) => log.error(error));
+    }
+  }
+
+  public destroy() {
+    if (this.checkTimer) {
+      clearInterval(this.checkTimer);
+      this.checkTimer = null;
     }
   }
 

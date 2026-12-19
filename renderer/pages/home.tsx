@@ -1,74 +1,233 @@
 import Head from "next/head";
+import { useMemo, useState } from "react";
+import { AlertTriangle, Network, Plus, RefreshCw, Search, Square } from "lucide-react";
 import { useTunnelStore } from "../store/tunnelStore";
+import { useToastStore } from "../store/toastStore";
 import { TunnelItem } from "../components/Tunnels/TunnelItem";
-import { Plus, Link as LinkIcon } from "lucide-react";
+import { Button, CopyButton, EmptyState, Input } from "../components/ui";
+
+const WINGET_CMD = "winget install --id Cloudflare.cloudflared";
 
 export default function HomePage() {
-  const tunnels = useTunnelStore((state) => state.tunnels);
-  const addTunnel = useTunnelStore((state) => state.addTunnel);
-  const activeCount = tunnels.filter((t) => t.status === "running" || t.status === "starting").length;
+  const tunnels = useTunnelStore((s) => s.tunnels);
+  const addTunnel = useTunnelStore((s) => s.addTunnel);
+  const stopAllTunnels = useTunnelStore((s) => s.stopAllTunnels);
+  const isCloudflaredInstalled = useTunnelStore((s) => s.isCloudflaredInstalled);
+  const checkCloudflared = useTunnelStore((s) => s.checkCloudflared);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [checkingCli, setCheckingCli] = useState(false);
+  const [stoppingAll, setStoppingAll] = useState(false);
+
+  const liveCount = tunnels.filter((t) => t.status === "running").length;
+  const connectingCount = tunnels.filter(
+    (t) => t.status === "starting" || t.status === "reconnecting",
+  ).length;
+  const activeCount = liveCount + connectingCount;
+
+  const filteredTunnels = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return tunnels;
+    return tunnels.filter(
+      (t) =>
+        (t.label?.toLowerCase().includes(q) ?? false) ||
+        t.port.includes(q) ||
+        t.subdomain.toLowerCase().includes(q) ||
+        t.baseDomain.toLowerCase().includes(q) ||
+        (t.publicUrl?.toLowerCase().includes(q) ?? false),
+    );
+  }, [tunnels, searchQuery]);
+
+  const handleRecheck = async () => {
+    setCheckingCli(true);
+    try {
+      await checkCloudflared();
+      const installed = useTunnelStore.getState().isCloudflaredInstalled;
+      useToastStore.getState().pushToast({
+        tone: installed ? "success" : "warning",
+        title: installed ? "cloudflared detected" : "cloudflared still not found",
+        description: installed
+          ? "You can publish tunnels now."
+          : "Ensure cloudflared is on your Windows PATH, then retry.",
+      });
+    } finally {
+      setCheckingCli(false);
+    }
+  };
+
+  const handleStopAll = async () => {
+    setStoppingAll(true);
+    try {
+      await stopAllTunnels();
+      useToastStore.getState().pushToast({
+        tone: "neutral",
+        title: "Stopped all active tunnels",
+        durationMs: 2600,
+      });
+    } catch {
+      useToastStore.getState().pushToast({
+        tone: "danger",
+        title: "Could not stop all tunnels",
+      });
+    } finally {
+      setStoppingAll(false);
+    }
+  };
 
   return (
-    <div className="flex flex-col gap-5 sm:gap-6 pb-10 min-h-full">
+    <div className="flex flex-col gap-5">
       <Head>
         <title>Tunnels - Proxlyte</title>
       </Head>
 
-      {/* Top Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-(--glass-bg) backdrop-blur-md p-4 sm:p-5 rounded-2xl border border-(--glass-border) shadow-sm">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-(--border) pb-4">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-lg sm:text-xl font-extrabold text-transparent bg-clip-text bg-linear-to-br from-(--text-main) via-(--text-main)/90 to-(--text-main)/60 tracking-tight">
-              Active Tunnels
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-(--text-primary) leading-tight">
+              Tunnels
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse"></span>
-              {activeCount} Live / {tunnels.length} Total
+            <span className="font-mono text-[12px] tabular-nums text-(--text-muted)">
+              {liveCount > 0
+                ? `${liveCount} live${connectingCount > 0 ? ` · ${connectingCount} connecting` : ""} · ${tunnels.length} total`
+                : connectingCount > 0
+                  ? `${connectingCount} connecting · ${tunnels.length} total`
+                  : `${tunnels.length} ${tunnels.length === 1 ? "tunnel" : "tunnels"}`}
             </span>
           </div>
-          <p className="text-(--text-muted)/80 text-xs font-medium">
-            Expose local servers to the internet with instant secure URLs.
+          <p className="text-[13px] text-(--text-secondary)">
+            Expose local servers with Cloudflare Tunnel.
           </p>
         </div>
 
-        {/* Primary CTA - Always Visible at the Top */}
-        <button
-          onClick={addTunnel}
-          className="bg-linear-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold px-4 py-2.5 rounded-xl shadow-[0_0_20px_rgba(139,92,246,0.3)] hover:shadow-[0_0_25px_rgba(139,92,246,0.5)] flex items-center justify-center gap-2 transition-all active:scale-95 text-xs sm:text-sm shrink-0 cursor-pointer group border border-white/10"
-        >
-          <Plus size={16} className="group-hover:rotate-90 transition-transform duration-300" />
-          <span>New Tunnel</span>
-        </button>
-      </div>
-
-      {/* Tunnels List Section */}
-      <div className="flex flex-col gap-3.5">
-        {tunnels.map((tunnel) => (
-          <TunnelItem key={tunnel.id} tunnel={tunnel} />
-        ))}
-
-        {/* Empty State */}
-        {tunnels.length === 0 && (
-          <div className="flex flex-col items-center justify-center p-12 border border-dashed border-violet-500/20 rounded-2xl bg-(--glass-bg)/30 text-center gap-4 my-2">
-            <div className="p-4 bg-violet-500/10 rounded-2xl border border-violet-500/20 text-violet-400 shadow-[0_0_20px_rgba(139,92,246,0.15)]">
-              <LinkIcon size={28} />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-(--text-main) mb-1">No Active Tunnels</h3>
-              <p className="text-(--text-muted) text-xs font-medium max-w-sm mx-auto">
-                You haven't exposed any local servers yet. Create your first tunnel to generate a secure public URL instantly.
-              </p>
-            </div>
-            <button
-              onClick={addTunnel}
-              className="mt-1 bg-linear-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold px-6 py-2.5 rounded-xl shadow-[0_0_20px_rgba(139,92,246,0.3)] flex items-center gap-2 transition-all active:scale-95 text-xs sm:text-sm cursor-pointer border border-white/10 group"
+        <div className="flex items-center gap-2 shrink-0">
+          {activeCount > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={stoppingAll}
+              onClick={() => void handleStopAll()}
             >
-              <Plus size={16} className="group-hover:rotate-90 transition-transform duration-300" />
-              <span>Create First Tunnel</span>
-            </button>
-          </div>
-        )}
+              <Square className="w-3 h-3 fill-current" strokeWidth={1.75} />
+              <span>{stoppingAll ? "Stopping..." : "Stop all"}</span>
+            </Button>
+          )}
+          <Button variant="primary" size="sm" onClick={addTunnel}>
+            <Plus className="w-4 h-4" strokeWidth={1.75} />
+            <span>New tunnel</span>
+          </Button>
+        </div>
       </div>
+
+      {/* Onboarding banner when cloudflared is missing */}
+      {!isCloudflaredInstalled && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-xl border border-(--warning-border) bg-(--warning-bg) p-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <AlertTriangle
+                aria-hidden="true"
+                className="w-4 h-4 text-(--warning-text) shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <div className="flex flex-col gap-1 min-w-0">
+                <h2 className="text-[13px] font-medium text-(--text-primary)">
+                  cloudflared CLI is not detected
+                </h2>
+                <p className="text-[12px] leading-5 text-(--text-secondary)">
+                  Proxlyte requires Cloudflare's <code className="font-mono">cloudflared</code> binary on your Windows PATH to open tunnels. Run the command below in PowerShell, then re-check.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={checkingCli}
+              onClick={() => void handleRecheck()}
+            >
+              <RefreshCw
+                className={checkingCli ? "w-3.5 h-3.5 animate-spin" : "w-3.5 h-3.5"}
+                strokeWidth={1.75}
+              />
+              <span>{checkingCli ? "Checking..." : "Re-check"}</span>
+            </Button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-(--border) bg-(--surface-card) px-3 py-2">
+            <code className="font-mono text-[12px] text-(--text-primary) truncate select-all">
+              {WINGET_CMD}
+            </code>
+            <CopyButton
+              getText={() => WINGET_CMD}
+              label="Copy"
+              ariaLabel="Copy winget install command"
+              toastTitle="Install command copied"
+              className="h-7 px-2.5 text-xs shrink-0"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Search bar appears when managing 4+ tunnels */}
+      {tunnels.length >= 4 && (
+        <div className="relative max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-(--text-muted)"
+            strokeWidth={1.6}
+          />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter by label, port, or hostname"
+            aria-label="Filter tunnels"
+            className="ps-9"
+          />
+        </div>
+      )}
+
+      {/* Tunnels list */}
+      {tunnels.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-(--border-strong) bg-(--surface-card)/60">
+          <EmptyState
+            icon={Network}
+            title="No tunnels configured"
+            description="Create a tunnel to map a local port such as 3000 or 5173 to an HTTPS public URL."
+            action={
+              <Button variant="primary" size="sm" onClick={addTunnel}>
+                <Plus className="w-4 h-4" strokeWidth={1.75} />
+                <span>Create first tunnel</span>
+              </Button>
+            }
+          />
+        </div>
+      ) : filteredTunnels.length === 0 ? (
+        <div className="rounded-xl border border-(--border) bg-(--surface-card)">
+          <EmptyState
+            icon={Search}
+            title="No matching tunnels"
+            description={`No tunnels match "${searchQuery}".`}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setSearchQuery("")}>
+                Clear search
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {filteredTunnels.map((tunnel) => (
+            <TunnelItem
+              key={tunnel.id}
+              tunnel={tunnel}
+              index={tunnels.findIndex((t) => t.id === tunnel.id)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

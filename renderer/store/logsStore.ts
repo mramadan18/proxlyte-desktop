@@ -10,12 +10,15 @@ export interface LogDetail {
 }
 
 export interface TunnelLog {
+  id: string;
   time: string;
   type: string;
   message: string;
   tunnelId?: string;
   details?: LogDetail;
 }
+
+type TunnelLogInput = Omit<TunnelLog, "id"> & { id?: string };
 
 /**
  * Maximum number of logs to keep in memory to prevent unbounded growth.
@@ -24,21 +27,27 @@ const MAX_LOGS = 500;
 
 interface LogsState {
   logs: TunnelLog[];
-  addLog: (log: TunnelLog) => void;
-  addLogsBatch: (entries: TunnelLog[]) => void;
+  addLog: (log: TunnelLogInput) => void;
+  addLogsBatch: (entries: TunnelLogInput[]) => void;
   clearLogs: () => void;
   getCurrentTimestamp: () => string;
   setupListeners: () => () => void;
 }
 
 let clearGeneration = 0;
+let nextLogSeq = 1;
+
+function withLogId(entry: TunnelLogInput): TunnelLog {
+  if (entry.id) return entry as TunnelLog;
+  return { ...entry, id: `log-${nextLogSeq++}` };
+}
 
 export const useLogsStore = create<LogsState>((set, get) => ({
   logs: [],
 
   addLog: (log) =>
     set((state) => {
-      const next = [...state.logs, log];
+      const next = [...state.logs, withLogId(log)];
       if (next.length > MAX_LOGS) {
         return { logs: next.slice(next.length - MAX_LOGS) };
       }
@@ -48,7 +57,7 @@ export const useLogsStore = create<LogsState>((set, get) => ({
   addLogsBatch: (entries) => {
     if (entries.length === 0) return;
     set((state) => {
-      const combined = state.logs.concat(entries);
+      const combined = state.logs.concat(entries.map(withLogId));
       if (combined.length > MAX_LOGS) {
         return { logs: combined.slice(combined.length - MAX_LOGS) };
       }

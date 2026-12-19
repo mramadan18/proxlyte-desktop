@@ -1,7 +1,7 @@
 appId: com.nextspacey.proxlyte
 productName: Proxlyte
 beforePack: scripts/authorize-renderer-bootstrap.cjs
-copyright: Copyright © 2026 Mohamed Ramadan
+copyright: Copyright © 2027 Mohamed Ramadan
 directories:
   output: dist
   buildResources: resources

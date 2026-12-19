@@ -1,83 +1,60 @@
-# Design System & Aesthetics Specification - Proxlyte 🎨
+# Design System — Proxlyte Desktop
 
-This document outlines the design principles, color system, typography, and interactive aesthetics implemented across the **Proxlyte** user interface.
+Proxlyte Desktop uses a **precision network instrument** visual direction designed specifically for a Windows developer tunneling utility: matte graphite in Dark mode, drafting-paper off-white in Light mode, hairline dividers, local bundled typography, and a single restrained **Signal Teal** accent.
 
----
+## Creative Direction
 
-## 🖤 Design Aesthetics: Deep Obsidian & Glassmorphism
+- **Product:** Windows desktop app that exposes local HTTP ports over Cloudflare Tunnel with live request inspection and process logs.
+- **Character:** Calm, exact, tactile.
+- **World:** Hardware network patchbay / precision lab instrument.
+- **Moments:** Live throughput telemetry chart in the sidebar rail and the active tunnel route strip (`localhost:<port> → public hostname`).
+- **Signature detail:** Monospace tabular keycaps and indices paired with a single live signal dot.
 
-Proxlyte utilizes a premium, dark-mode-first aesthetic inspired by obsidian surfaces, digital glassmorphism, and neon-indigo accents. The interface is optimized to feel sleek, responsive, and distraction-free.
+## Color Tokens
 
----
+Defined in [global.css](file:///d:/Tools/proxlyte-desktop/renderer/styles/global.css) for both `.dark` (default) and `.light` with `color-scheme` adaptation and zero `!important` class-override hacks:
 
-## 🎨 Color System
+| Token | Dark (Graphite) | Light (Drafting Paper) | Usage |
+| --- | --- | --- | --- |
+| `--canvas` | `#0c0e10` | `#eef0f3` | TitleBar and sidebar shell |
+| `--surface` | `#121518` | `#f7f8fa` | Main workspace background |
+| `--surface-card` | `#171b1f` | `#ffffff` | Cards, tunnel rows, panes |
+| `--surface-elevated` | `#1f2429` | `#ffffff` | Active nav item, dialogs, popovers |
+| `--surface-sunken` | `#0d1013` | `#f0f2f5` | Inputs, console stream, payloads |
+| `--border` | `rgba(235,240,245,0.08)` | `rgba(17,22,28,0.09)` | Hairline structural dividers |
+| `--border-strong` | `rgba(235,240,245,0.14)` | `rgba(17,22,28,0.16)` | Window frame, popover outlines |
+| `--text-primary` | `#edf0f3` | `#11161c` | Titles, active labels, code |
+| `--text-secondary` | `#a4aeb9` | `#46515e` | Descriptions, inactive nav |
+| `--text-muted` | `#7f8a96` | `#5c6876` | Meta, timestamps, counts (≥4.5:1) |
+| `--accent` | `#2dd4bf` | `#0f766e` | Focus ring, active bar, indicators |
+| `--accent-solid` | `#14b8a6` | `#0f766e` | Accent buttons (`--on-accent` ink) |
+| `--btn-primary-bg` | `#edf0f3` | `#11161c` | Primary action fill |
+| `--success` / `--warning` / `--danger` / `--info` | Calibrated emerald / amber / rose / blue | Accessible light-mode pairs | Semantic statuses only |
 
-All colors are controlled using CSS variables defined in [global.css](file:///d:/Tools/proxlyte-desktop/renderer/styles/global.css).
+## Typography
 
-### 1. Base Colors
-* **Body Background**: `#030303` (`--bg-body`) - Pitch black base to emphasize UI elements.
-* **Surface Background**: `#0a0a0a` (`--bg-surface`) - Main background for structural blocks.
-* **Primary Container**: `#050505` (`--bg-main`) - Dark grey contrast containers.
+Bundled locally for 100% offline CSP compliance (`font-src 'self'`):
 
-### 2. Accent Colors
-* **Accent Primary**: `#8b5cf6` (`--accent-primary`) - Royal purple.
-* **Accent Secondary**: `#6366f1` (`--accent-secondary`) - Indigo.
-* **Accent Light Indigo**: `#818cf8` (`--accent-indigo`) - Bright neon indigo for accents.
-* **Accent Fuchsia**: `#d946ef` (`--accent-fuchsia`) - Vibrant magenta highlight.
-* **Accent Blue**: `#3b82f6` (`--accent-blue`) - System status blue.
+- **UI Sans:** `@fontsource-variable/geist` (`--font-main`)
+- **Monospace:** `@fontsource-variable/jetbrains-mono` (`--font-code`) for ports, URLs, HTTP methods, status codes, headers, payloads, timestamps, counts, and telemetry.
+- **Rules:** Sentence case everywhere, weights `400`–`600` only, minimum `11px` readable size, and `tabular-nums` on all dynamic figures.
 
-### 3. Semantic Colors
-* **Success / Online**: `#4ade80` (`--color-success`) - Emerald green.
-* **Warning / Connecting**: `#fbbf24` (`--color-warning`) - Amber gold.
-* **Danger / Offline**: `#ef4444` (`--color-danger`) - Rose red.
+## UI Primitives
 
----
+Reusable accessible components live in [renderer/components/ui/](file:///d:/Tools/proxlyte-desktop/renderer/components/ui/):
 
-## ✨ Glassmorphism Utility Tokens
+- `Button`, `Input`, `Select`, `Switch` (`role="switch"` + `aria-checked`)
+- `Badge`, `StatusDot` (subtle pulse only while starting/reconnecting), `Kbd`, `ProxlyteMark`
+- `CopyButton` (clipboard + check feedback + toast)
+- `Dialog` / `ConfirmDialog` (native `<dialog>` with `showModal()`, `closedby="any"` + fallback)
+- `CommandPalette` (`Ctrl+K` launcher; `Ctrl+1..5` direct route navigation)
+- `ToastViewport` (backed by [toastStore.ts](file:///d:/Tools/proxlyte-desktop/renderer/store/toastStore.ts), supports Undo actions)
+- `EmptyState`
 
-We use two primary glass utility classes in our tailwind setup:
+## Motion & Accessibility
 
-### `.glass`
-A light semi-transparent container suited for interactive controls and cards.
-```css
-background: rgba(255, 255, 255, 0.02);
-backdrop-filter: blur(24px);
-border: 1px solid rgba(255, 255, 255, 0.05);
-box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
-```
-
-### `.glass-dark`
-A darker glass layer suited for layouts, sidebars, or backdrop overlays.
-```css
-background: rgba(0, 0, 0, 0.4);
-backdrop-filter: blur(40px);
-border: 1px solid rgba(255, 255, 255, 0.05);
-```
-
----
-
-## ✍️ Typography
-
-* **Sans-Serif Font**: `"Inter"`, `"Plus Jakarta Sans"`, `system-ui`, `sans-serif`.
-* **Monospace Font**: `"JetBrains Mono"`, `monospace` (used inside console logs and code outputs).
-* **Headings**: Extra-bold weights (`font-extrabold`) utilizing linear-gradients matching `from-(--text-main) to-(--text-main)/60` for a metallic premium glow.
-
----
-
-## 🎬 Custom Animations & Interactions
-
-### 1. Page Transitions
-All pages utilize Framer Motion to perform a smooth entrance transition on route changes:
-* **Initial State**: `opacity: 0, y: 15, filter: "blur(4px)"`
-* **Animate State**: `opacity: 1, y: 0, filter: "blur(0px)"`
-* **Exit State**: `opacity: 0, y: -15, filter: "blur(4px)"`
-* **Transition Curve**: `duration: 0.35, ease: "easeOut"`
-
-### 2. Keyframes
-* **`pulse-slow`**: A gentle breathing pulse effect that scales elements slightly (1.05x) and cycles opacity from 0.8 to 0.4.
-* **`tilt`**: A subtle tilt rotation (-1deg to 1deg) to add micro-movements to container cards on hover.
-* **Ping Effects**: Used on status badges (`animate-ping`) to signify active tunnels.
-
-### 3. Interactive States
-* **Hover Borders**: Buttons and cards utilize gradient background borders that shift opacity from `white/10` to `white/20` or `emerald-500/20` on mouse hover.
-* **Custom Scrollbars**: Minimalist scrollbars (`width: 6px`) styled with high transparency (`rgba(255, 255, 255, 0.1)`) that become slightly more visible when hovered.
+- Crisp `140ms` opacity + `4px` translate route transitions with `MotionConfig reducedMotion="user"`.
+- Property-scoped transitions (`transition-colors`, `transition-[background-color,border-color,color,transform]`), never `transition-all`.
+- Logical CSS properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`) across components.
+- Consistent `:focus-visible` outline matching `--accent` and `@media (forced-colors: active)` support.
+- Custom scrollbars use standard `scrollbar-color` / `scrollbar-width` with `@supports not (scrollbar-color: auto)` WebKit fallback.

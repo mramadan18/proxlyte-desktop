@@ -1,104 +1,261 @@
 import Head from "next/head";
-import { Globe, Plus, Trash2 } from "lucide-react";
-import { useSettingsStore } from "../store/settingsStore";
+import Link from "next/link";
 import { useState } from "react";
+import { CheckCircle2, CloudOff, Globe, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useSettingsStore } from "../store/settingsStore";
+import { useTunnelStore } from "../store/tunnelStore";
+import { useToastStore } from "../store/toastStore";
 import { normalizeDomain } from "../../shared/tunnelValidation";
+import { Button, EmptyState, Input } from "../components/ui";
 
 export default function DomainsPage() {
-  const { settings, updateSetting } = useSettingsStore();
+  const customDomains = useSettingsStore((s) => s.settings.customDomains);
+  const updateSetting = useSettingsStore((s) => s.updateSetting);
+  const isCloudflaredInstalled = useTunnelStore((s) => s.isCloudflaredInstalled);
+  const isAuthenticated = useTunnelStore((s) => s.isAuthenticated);
+  const checkAuth = useTunnelStore((s) => s.checkAuth);
+  const loginCloudflared = useTunnelStore((s) => s.loginCloudflared);
+
   const [newDomain, setNewDomain] = useState("");
+  const [error, setError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  const domains = customDomains || [];
 
   const handleAddDomain = () => {
-    const domain = normalizeDomain(newDomain);
-    if (domain && !settings.customDomains?.includes(domain)) {
-      updateSetting("customDomains", [...(settings.customDomains || []), domain]);
-      setNewDomain("");
+    const trimmed = newDomain.trim();
+    if (!trimmed) {
+      setError("Enter a base domain such as example.com.");
+      return;
     }
+    const normalized = normalizeDomain(trimmed);
+    if (!normalized) {
+      setError("Enter a valid hostname without protocol or port (for example, example.com).");
+      return;
+    }
+    if (domains.includes(normalized)) {
+      setError(`${normalized} is already saved.`);
+      return;
+    }
+    updateSetting("customDomains", [...domains, normalized]);
+    setNewDomain("");
+    setError("");
+    useToastStore.getState().pushToast({
+      tone: "success",
+      title: `Added ${normalized}`,
+      durationMs: 2400,
+    });
   };
 
   const handleRemoveDomain = (domainToRemove: string) => {
     updateSetting(
       "customDomains",
-      (settings.customDomains || []).filter((d) => d !== domainToRemove)
+      domains.filter((d) => d !== domainToRemove),
     );
+    useToastStore.getState().pushToast({
+      tone: "neutral",
+      title: `Removed ${domainToRemove}`,
+      durationMs: 2400,
+    });
+  };
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    try {
+      const ok = await loginCloudflared();
+      useToastStore.getState().pushToast(
+        ok
+          ? { tone: "success", title: "Cloudflare account connected" }
+          : { tone: "warning", title: "Cloudflare sign-in cancelled" },
+      );
+    } catch {
+      useToastStore.getState().pushToast({
+        tone: "danger",
+        title: "Cloudflare sign-in failed",
+      });
+    } finally {
+      setSigningIn(false);
+    }
   };
 
   return (
-    <div className="flex flex-col gap-6 pb-10">
+    <div className="flex flex-col gap-5 max-w-190">
       <Head>
         <title>Domains - Proxlyte</title>
       </Head>
 
-      <div className="flex flex-col gap-1 sm:gap-1.5">
-        <h1 className="text-xl sm:text-2xl font-extrabold text-transparent bg-clip-text bg-linear-to-br from-(--text-main) to-(--text-main)/60 tracking-tight">
-          Custom Domains
+      <div className="flex flex-col gap-1 border-b border-(--border) pb-4">
+        <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-(--text-primary) leading-tight">
+          Domains
         </h1>
-        <p className="text-(--text-muted)/80 text-[12px] font-medium max-w-lg">
-          Manage your base domains for exposing tunnels (e.g. example.com).
+        <p className="text-[13px] text-(--text-secondary)">
+          Save base Cloudflare zones (for example <code className="font-mono text-[12px]">example.com</code>). Pair each with an optional subdomain such as <code className="font-mono text-[12px]">api.example.com</code> when configuring a tunnel.
         </p>
       </div>
 
-      <div className="relative group rounded-xl sm:rounded-2xl overflow-hidden shadow-2xl transition-all duration-500">
-        <div className="relative bg-(--glass-bg) backdrop-blur-xl border border-(--glass-border) rounded-xl sm:rounded-2xl overflow-hidden px-4 sm:px-6 py-5 flex flex-col gap-5">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
-              <Globe className="w-5 h-5" />
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <h3 className="text-sm font-bold text-(--text-main) tracking-wide">
-                Add Base Domain
-              </h3>
-              <p className="text-[11px] font-medium text-(--text-muted)/60">
-                This will be available as an option when creating new tunnels.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex gap-2 w-full mt-2">
-            <input
-              type="text"
-              value={newDomain}
-              onChange={(e) => setNewDomain(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleAddDomain()}
-              placeholder="e.g. example.com"
-              className="px-4 rounded-xl text-sm outline-none transition-all h-10 border bg-white/5 text-(--text-main) border-(--glass-border-light) hover:border-(--glass-border) focus:border-emerald-500/50 flex-1 min-w-0"
+      {/* Cloudflare auth status strip */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+          isAuthenticated
+            ? "border-(--success-border) bg-(--success-bg)"
+            : "border-(--border-strong) bg-(--surface-card)"
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {isAuthenticated ? (
+            <CheckCircle2
+              aria-hidden="true"
+              className="w-4 h-4 text-(--success-text) shrink-0"
+              strokeWidth={1.75}
             />
-            <button
-              onClick={handleAddDomain}
-              disabled={!normalizeDomain(newDomain)}
-              className="flex items-center gap-2 px-6 rounded-xl text-sm font-bold transition-all h-10 bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] disabled:opacity-50 disabled:cursor-not-allowed border border-emerald-500/20 shrink-0 cursor-pointer"
-            >
-              <Plus size={16} />
-              Add Domain
-            </button>
+          ) : (
+            <CloudOff
+              aria-hidden="true"
+              className="w-4 h-4 text-(--text-muted) shrink-0"
+              strokeWidth={1.75}
+            />
+          )}
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className="text-[13px] font-medium text-(--text-primary)">
+              {!isCloudflaredInstalled
+                ? "cloudflared is not installed"
+                : isAuthenticated
+                  ? "Cloudflare account connected"
+                  : "Cloudflare sign-in required for custom domains"}
+            </span>
+            {!isAuthenticated && (
+              <span className="text-[12px] text-(--text-secondary)">
+                {isCloudflaredInstalled
+                  ? "You can add domains now, then authenticate before publishing."
+                  : "Install cloudflared from the Tunnels screen to connect your account."}
+              </span>
+            )}
           </div>
+        </div>
 
-          {(settings.customDomains?.length || 0) > 0 && (
-            <div className="flex flex-col gap-2 mt-4 pt-4 border-t border-white/5">
-              <h4 className="text-xs font-semibold text-(--text-muted)/50 uppercase tracking-widest mb-1">
-                Your Base Domains
-              </h4>
-              {settings.customDomains?.map((domain) => (
-                <div
-                  key={domain}
-                  className="flex flex-row items-center justify-between px-4 py-3 bg-black/20 border border-white/5 rounded-xl group hover:border-white/10 transition-colors"
-                >
-                  <span className="text-sm font-medium text-(--text-main)/80 select-all">
-                    {domain}
-                  </span>
-                  <button
-                    onClick={() => handleRemoveDomain(domain)}
-                    className="p-1.5 rounded-lg text-rose-500/60 hover:bg-rose-500/10 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                    title="Remove domain"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void checkAuth()}
+            aria-label="Re-check Cloudflare authentication"
+          >
+            <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+            <span>Re-check</span>
+          </Button>
+          {!isAuthenticated && isCloudflaredInstalled && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={signingIn}
+              onClick={() => void handleSignIn()}
+            >
+              {signingIn ? "Signing in..." : "Sign in"}
+            </Button>
+          )}
+          {!isCloudflaredInstalled && (
+            <Link
+              href="/settings"
+              className="text-[12px] font-medium text-(--accent-text) hover:underline"
+            >
+              Preferences
+            </Link>
           )}
         </div>
       </div>
+
+      {/* Add domain form */}
+      <section className="rounded-xl border border-(--border) bg-(--surface-card) overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-(--border)">
+          <label
+            htmlFor="new-domain-input"
+            className="text-[13px] font-medium text-(--text-primary) block"
+          >
+            Add base domain
+          </label>
+          <p className="text-[12px] text-(--text-muted) mt-0.5">
+            Enter a root or delegated zone managed by your Cloudflare account.
+          </p>
+        </div>
+
+        <div className="p-4 flex flex-col gap-2">
+          <div className="flex gap-2">
+            <Input
+              id="new-domain-input"
+              mono
+              value={newDomain}
+              invalid={Boolean(error)}
+              aria-describedby={error ? "new-domain-error" : undefined}
+              onChange={(e) => {
+                setNewDomain(e.target.value);
+                if (error) setError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleAddDomain();
+              }}
+              placeholder="example.com"
+              className="flex-1 min-w-0"
+            />
+            <Button variant="primary" size="md" onClick={handleAddDomain}>
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
+              <span>Add domain</span>
+            </Button>
+          </div>
+          {error && (
+            <p id="new-domain-error" role="alert" className="text-[12px] text-(--danger-text)">
+              {error}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Saved domains list */}
+      <section className="rounded-xl border border-(--border) bg-(--surface-card) overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-(--border)">
+          <h2 className="text-[13px] font-medium text-(--text-primary)">Saved domains</h2>
+          <span className="font-mono text-[11px] tabular-nums text-(--text-muted)">
+            {domains.length}
+          </span>
+        </div>
+
+        {domains.length === 0 ? (
+          <EmptyState
+            icon={Globe}
+            title="No custom domains saved"
+            description="Add a domain above to assign predictable hostnames instead of random trycloudflare.com URLs."
+          />
+        ) : (
+          <ul className="divide-y divide-(--border)">
+            {domains.map((domain) => (
+              <li
+                key={domain}
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-(--surface-hover) transition-colors duration-100"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Globe
+                    aria-hidden="true"
+                    className="w-4 h-4 text-(--text-muted) shrink-0"
+                    strokeWidth={1.6}
+                  />
+                  <span className="font-mono text-[13px] text-(--text-primary) truncate select-all">
+                    {domain}
+                  </span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => handleRemoveDomain(domain)}
+                  aria-label={`Remove ${domain}`}
+                  title={`Remove ${domain}`}
+                  className="text-(--text-muted) hover:text-(--danger-text) hover:bg-(--danger-bg) shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

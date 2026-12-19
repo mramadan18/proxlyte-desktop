@@ -1,4 +1,3 @@
-export * from './Layout';
-export * from './Sidebar';
-export * from './TitleBar';
-export * from './DynamicBackground';
+export { Layout } from "./Layout";
+export { Sidebar } from "./Sidebar";
+export { TitleBar } from "./TitleBar";

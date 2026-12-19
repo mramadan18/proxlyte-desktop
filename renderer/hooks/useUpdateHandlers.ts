@@ -29,8 +29,9 @@ export const useUpdateHandlers = () => {
       setProgress(progress.percent);
     });
 
-    const cleanupDownloaded = window.api.onUpdateDownloaded(() => {
+    const cleanupDownloaded = window.api.onUpdateDownloaded((info) => {
       setStatus("downloaded");
+      if (info?.version) setVersion(info.version);
     });
 
     const cleanupError = window.api.onUpdateError((err) => {

@@ -11,14 +11,23 @@ import { UpdateManager } from "./services/UpdateManager";
 
 const isProd = process.env.NODE_ENV === "production";
 const devPort = process.argv[2];
-const appUrl = new URL(isProd ? "app://./home" : "http://localhost:" + devPort + "/home");
+const appUrl = new URL(
+  isProd ? "app://./home" : "http://localhost:" + devPort + "/home",
+);
 const storeKeys = new Set(["proxlyte-settings", "proxlyte-tunnels"]);
+const allowedExternalLinks = new Set([
+  "https://mahmouddev.online/",
+  "https://github.com/mramadan18/proxlyte-desktop",
+]);
 
 function parseSettings(raw: unknown): Record<string, unknown> {
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-    const settings = (parsed as { state?: { settings?: unknown } })?.state?.settings;
-    return settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
+    const settings = (parsed as { state?: { settings?: unknown } })?.state
+      ?.settings;
+    return settings && typeof settings === "object"
+      ? (settings as Record<string, unknown>)
+      : {};
   } catch {
     return {};
   }
@@ -27,8 +36,12 @@ function parseSettings(raw: unknown): Record<string, unknown> {
 function isAppUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === appUrl.protocol && parsed.host === appUrl.host &&
-      !parsed.username && !parsed.password;
+    return (
+      parsed.protocol === appUrl.protocol &&
+      parsed.host === appUrl.host &&
+      !parsed.username &&
+      !parsed.password
+    );
   } catch {
     return false;
   }
@@ -143,12 +156,22 @@ class ProxlyteApp {
     contents.on("will-redirect", (event, url) => {
       if (!isAppUrl(url)) event.preventDefault();
     });
-    contents.session.setPermissionRequestHandler((source, permission, callback, details) => {
-      callback(source === contents && permission === "clipboard-sanitized-write" &&
-        details.isMainFrame && isAppUrl(details.requestingUrl));
-    });
-    contents.session.setPermissionCheckHandler((source, permission, origin) =>
-      source === contents && permission === "clipboard-sanitized-write" && isAppUrl(origin));
+    contents.session.setPermissionRequestHandler(
+      (source, permission, callback, details) => {
+        callback(
+          source === contents &&
+            permission === "clipboard-sanitized-write" &&
+            details.isMainFrame &&
+            isAppUrl(details.requestingUrl),
+        );
+      },
+    );
+    contents.session.setPermissionCheckHandler(
+      (source, permission, origin) =>
+        source === contents &&
+        permission === "clipboard-sanitized-write" &&
+        isAppUrl(origin),
+    );
 
     // Sub-systems
     this.tunnelManager = new TunnelManager(
@@ -188,23 +211,36 @@ class ProxlyteApp {
     this.updateManager.check();
   }
 
-  private readonly isTrusted = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
+  private readonly isTrusted = (
+    event: IpcMainEvent | IpcMainInvokeEvent,
+  ): boolean => {
     const contents = this.mainWindow?.webContents;
     const frame = event.senderFrame;
-    return Boolean(contents && event.sender === contents && frame &&
-      frame === contents.mainFrame && isAppUrl(frame.url));
+    return Boolean(
+      contents &&
+      event.sender === contents &&
+      frame &&
+      frame === contents.mainFrame &&
+      isAppUrl(frame.url),
+    );
   };
 
   private setupGlobalHandlers() {
     WindowManager.setupHandlers(this.isTrusted);
 
     const checkStore = (event: IpcMainInvokeEvent, key: unknown): string => {
-      if (!this.isTrusted(event) || typeof key !== "string" || !storeKeys.has(key)) {
+      if (
+        !this.isTrusted(event) ||
+        typeof key !== "string" ||
+        !storeKeys.has(key)
+      ) {
         throw new Error("Invalid storage request.");
       }
       return key;
     };
-    ipcMain.handle("store-get", (event, key) => this.store?.get(checkStore(event, key)));
+    ipcMain.handle("store-get", (event, key) =>
+      this.store?.get(checkStore(event, key)),
+    );
     ipcMain.handle("store-set", (event, key, value) => {
       const name = checkStore(event, key);
       if (typeof value !== "string" || value.length > 1024 * 1024) {
@@ -212,7 +248,9 @@ class ProxlyteApp {
       }
       this.store?.set(name, value);
     });
-    ipcMain.handle("store-delete", (event, key) => this.store?.delete(checkStore(event, key)));
+    ipcMain.handle("store-delete", (event, key) =>
+      this.store?.delete(checkStore(event, key)),
+    );
     ipcMain.handle("set-login-item", (event, openAtLogin) => {
       if (!this.isTrusted(event) || typeof openAtLogin !== "boolean") {
         throw new Error("Invalid login item request.");
@@ -222,9 +260,30 @@ class ProxlyteApp {
     ipcMain.handle("open-external", async (event, url) => {
       if (!this.isTrusted(event) || typeof url !== "string") return;
       const parsed = new URL(url);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-          !this.tunnelManager?.getActiveTunnelsInfo().some((tunnel) => tunnel.url === parsed.origin)) return;
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password)
+        return;
+      const isAllowedLink = allowedExternalLinks.has(parsed.href);
+      const isActiveTunnel = Boolean(
+        this.tunnelManager
+          ?.getActiveTunnelsInfo()
+          .some((tunnel) => tunnel.url === parsed.origin),
+      );
+      if (!isAllowedLink && !isActiveTunnel) return;
       await shell.openExternal(parsed.href);
+    });
+    ipcMain.handle("get-app-info", (event) => {
+      if (!this.isTrusted(event)) {
+        throw new Error("Invalid app info request.");
+      }
+      return {
+        name: app.getName(),
+        version: app.getVersion(),
+        electron: process.versions.electron,
+        chrome: process.versions.chrome,
+        node: process.versions.node,
+        platform: process.platform,
+        arch: process.arch,
+      };
     });
 
     app.on("before-quit", (event) => {
@@ -253,6 +312,9 @@ class ProxlyteApp {
   private async cleanupAsync() {
     if (this.trayManager) {
       this.trayManager.destroy();
+    }
+    if (this.updateManager) {
+      this.updateManager.destroy();
     }
     if (this.tunnelManager) {
       await this.tunnelManager.cleanupAsync();

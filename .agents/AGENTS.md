@@ -29,7 +29,7 @@ This file defines project-specific constraints, architectural patterns, and guid
 
 ### 2. Hot-Reload SIGTERM Crash Patch
 * Node.js v24+ throws a promise rejection inside the `execa` process management used by Nextron when terminating old Electron instances on hot reload.
-* A patch is implemented at `patches/nextron+10.0.0.patch`.
+* A patch is implemented at `patches/nextron+10.4.0.patch`.
 * If adding new npm packages or installing dependencies, always run `npm run postinstall` (which runs `patch-package`) to ensure the hot-reload fix remains active.
 * See [HOT_RELOAD_FIX_GUIDE.md](file:///d:/Tools/proxlyte-desktop/HOT_RELOAD_FIX_GUIDE.md) for background details.
 
@@ -37,7 +37,9 @@ This file defines project-specific constraints, architectural patterns, and guid
 
 ## 🎨 UI & Design Principles
 
-* **Aesthetic Standard**: High-end Obsidian/Deep-Dark mode with subtle glassmorphism (`glass` and `glass-dark` CSS utility classes).
-* **Color Hierarchy**: Background: `#030303`/`#050505`. Accent primary: `#8b5cf6` (Fuchsia/Indigo tones).
-* **Transitions**: Every route transition must use `AnimatePresence` with y-axis offsets and blur filters for a premium feel.
+* **Aesthetic Standard**: Precision network instrument — matte graphite in Dark mode (`#0c0e10` / `#121518` / `#171b1f`), drafting-paper off-white in Light mode (`#eef0f3` / `#f7f8fa` / `#ffffff`), hairline borders, and zero glassmorphism/glows. See [DESIGN.md](file:///d:/Tools/proxlyte-desktop/DESIGN.md).
+* **Accent & Tokens**: Single restrained Signal Teal accent (`#2dd4bf` dark / `#0f766e` light) managed via semantic CSS variables in [global.css](file:///d:/Tools/proxlyte-desktop/renderer/styles/global.css) with zero `.light [class*="..."] !important` overrides.
+* **Typography**: Locally bundled `@fontsource-variable/geist` and `@fontsource-variable/jetbrains-mono` (`font-src 'self'`, offline-safe CSP). Use `tabular-nums`, sentence case, and weights `400`–`600`.
+* **Transitions**: Fast `140ms` opacity + `4px` translate route transitions via `AnimatePresence` inside `MotionConfig reducedMotion="user"`.
+* **UI Primitives**: Reuse accessible components from [renderer/components/ui/](file:///d:/Tools/proxlyte-desktop/renderer/components/ui/) (`Button`, `Input`, `Select`, `Switch`, `Dialog`, `ConfirmDialog`, `CopyButton`, `ToastViewport`, `CommandPalette`).
 * Keep standard layouts unified via the [Layout](file:///d:/Tools/proxlyte-desktop/renderer/components/Layout/Layout.tsx) wrapper.

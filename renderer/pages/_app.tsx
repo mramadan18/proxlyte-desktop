@@ -1,53 +1,51 @@
 import type { AppProps } from "next/app";
 import { useEffect } from "react";
+import { useRouter } from "next/router";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/jetbrains-mono";
+import "../styles/global.css";
 import { Layout } from "../components/Layout";
 import { useTunnelStore } from "../store/tunnelStore";
 import { useLogsStore } from "../store/logsStore";
 import { useTrafficStore } from "../store/trafficStore";
 import { useSettingsStore } from "../store/settingsStore";
-import { AnimatePresence, motion } from "framer-motion";
-import { useRouter } from "next/router";
-import { UpdateNotification } from "../components/Updates/UpdateNotification";
-import "../styles/global.css";
-
 import { useUpdateHandlers } from "../hooks/useUpdateHandlers";
 
 function MyApp({ Component, pageProps }: AppProps) {
   const router = useRouter();
-  const { settings } = useSettingsStore();
+  const theme = useSettingsStore((state) => state.settings.theme);
+  const darkMode = useSettingsStore((state) => state.settings.darkMode);
   useUpdateHandlers();
 
   useEffect(() => {
     const root = document.documentElement;
-    const currentTheme = settings.theme || (settings.darkMode === false ? "light" : "dark");
+    const currentTheme = theme || (darkMode === false ? "light" : "dark");
 
     const applyTheme = () => {
-      let isDark = true;
-      if (currentTheme === "system") {
-        isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      } else {
-        isDark = currentTheme === "dark";
-      }
+      const isDark =
+        currentTheme === "system"
+          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          : currentTheme === "dark";
 
-      if (isDark) {
-        root.classList.add("dark");
-        root.classList.remove("light");
-      } else {
-        root.classList.add("light");
-        root.classList.remove("dark");
-      }
+      root.classList.add("theme-switching");
+      root.classList.toggle("dark", isDark);
+      root.classList.toggle("light", !isDark);
+      root.style.colorScheme = isDark ? "dark" : "light";
+      // Flush style recalc before restoring micro-transitions
+      void root.offsetHeight;
+      requestAnimationFrame(() => root.classList.remove("theme-switching"));
     };
 
     applyTheme();
 
     if (currentTheme === "system") {
       const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      const handler = () => applyTheme();
-      mediaQuery.addEventListener("change", handler);
-      return () => mediaQuery.removeEventListener("change", handler);
+      mediaQuery.addEventListener("change", applyTheme);
+      return () => mediaQuery.removeEventListener("change", applyTheme);
     }
-    return;
-  }, [settings.theme, settings.darkMode]);
+    return undefined;
+  }, [theme, darkMode]);
 
   useEffect(() => {
     const cleanupTunnels = useTunnelStore.getState().setupListeners();
@@ -62,21 +60,22 @@ function MyApp({ Component, pageProps }: AppProps) {
   }, []);
 
   return (
-    <Layout>
-      <UpdateNotification />
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={router.pathname}
-          initial={{ opacity: 0, y: 15, filter: "blur(4px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, y: -15, filter: "blur(4px)" }}
-          transition={{ duration: 0.35, ease: "easeOut" }}
-          className="h-full w-full"
-        >
-          <Component {...pageProps} />
-        </motion.div>
-      </AnimatePresence>
-    </Layout>
+    <MotionConfig reducedMotion="user">
+      <Layout>
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={router.pathname}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full min-h-0 flex flex-col"
+          >
+            <Component {...pageProps} />
+          </motion.div>
+        </AnimatePresence>
+      </Layout>
+    </MotionConfig>
   );
 }
 

@@ -128,6 +128,15 @@ const api = {
 
   // Storage & System
   openExternal: (url: string) => ipcRenderer.invoke("open-external", url),
+  getAppInfo: (): Promise<{
+    name: string;
+    version: string;
+    electron: string;
+    chrome: string;
+    node: string;
+    platform: string;
+    arch: string;
+  }> => ipcRenderer.invoke("get-app-info"),
   storeGet: (key: string) => ipcRenderer.invoke("store-get", key),
   storeSet: (key: string, val: any) =>
     ipcRenderer.invoke("store-set", key, val),
@@ -164,8 +173,8 @@ const api = {
     return () =>
       ipcRenderer.removeListener("update-download-progress", handler);
   },
-  onUpdateDownloaded: (callback: () => void) => {
-    const handler = () => callback();
+  onUpdateDownloaded: (callback: (info?: { version?: string }) => void) => {
+    const handler = (_event: unknown, info?: { version?: string }) => callback(info);
     ipcRenderer.on("update-downloaded", handler);
     return () => ipcRenderer.removeListener("update-downloaded", handler);
   },

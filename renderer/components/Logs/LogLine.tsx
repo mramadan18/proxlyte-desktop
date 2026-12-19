@@ -1,95 +1,128 @@
 import { memo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-
 import { useTunnelStore } from "../../store/tunnelStore";
+import type { TunnelLog } from "../../store/logsStore";
+import { cn } from "../ui";
 
 interface LogLineProps {
-  log: {
-    time: string;
-    type: string;
-    message: string;
-    tunnelId?: string;
-    details?: {
-      method: string;
-      path: string;
-      headers: Record<string, string | undefined>;
-      body: string;
-    }
-  };
+  log: TunnelLog;
+}
+
+function levelColor(type: string): string {
+  switch (type) {
+    case "SUCCESS":
+      return "text-(--success-text)";
+    case "WARN":
+      return "text-(--warning-text)";
+    case "ERROR":
+      return "text-(--danger-text)";
+    case "DEBUG":
+      return "text-(--accent-text)";
+    default:
+      return "text-(--info-text)";
+  }
 }
 
 export const LogLine = memo(function LogLine({ log }: LogLineProps) {
   const [expanded, setExpanded] = useState(false);
-  const tunnelPort = useTunnelStore((state) =>
-    log.tunnelId
-      ? state.tunnels.find((t) => t.id === log.tunnelId)?.port
-      : undefined,
-  );
-  const hasDetails = !!log.details;
+  const tunnelLabel = useTunnelStore((state) => {
+    if (!log.tunnelId) return undefined;
+    const t = state.tunnels.find((entry) => entry.id === log.tunnelId);
+    if (!t) return undefined;
+    return t.label ? t.label : `:${t.port}`;
+  });
+  const hasDetails = Boolean(log.details);
 
   return (
-    <div className={`flex flex-col rounded-lg transition-all duration-300 ${hasDetails ? 'cursor-pointer hover:bg-white/5' : 'hover:bg-white/3'}`}>
-      <div 
-        className="flex gap-3.5 group px-2 py-1.5 -mx-2 items-center"
-        onClick={() => hasDetails && setExpanded(!expanded)}
+    <div
+      className={cn(
+        "rounded-md transition-colors duration-100",
+        hasDetails && "cursor-pointer",
+        "hover:bg-(--surface-hover)",
+      )}
+    >
+      <div
+        onClick={() => hasDetails && setExpanded((prev) => !prev)}
+        className="flex flex-wrap sm:flex-nowrap items-start gap-x-2.5 gap-y-1 px-2.5 py-1.5 font-mono text-[12px] leading-5"
       >
-        <span className="text-white/20 shrink-0 select-none font-medium text-[11.5px] w-[60px]">[{log.time}]</span>
-        {tunnelPort && (
-          <span className="shrink-0 text-fuchsia-400 bg-fuchsia-500/10 border border-fuchsia-500/20 rounded-md px-1.5 py-0.5 text-[9px] font-bold font-mono">
-            PORT {tunnelPort}
-          </span>
-        )}
-        <span className={`shrink-0 min-w-[65px] h-5 font-black text-[9px] tracking-widest px-2 rounded-md flex items-center justify-center uppercase border
-          ${log.type === 'INFO' ? 'text-blue-400 bg-blue-500/10 border-blue-500/20' :
-            log.type === 'SUCCESS' ? 'text-green-400 bg-green-500/10 border-green-500/20' :
-            log.type === 'WARN' ? 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20' : 
-            log.type === 'DEBUG' ? 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20' :
-            'text-red-400 bg-red-500/10 border-red-500/20'
-          }
-        `}>
+        <span className="shrink-0 text-(--text-muted) tabular-nums select-none w-15">
+          {log.time}
+        </span>
+
+        <span
+          className={cn(
+            "shrink-0 w-15 text-[11px] font-medium select-none",
+            levelColor(log.type),
+          )}
+        >
           {log.type}
         </span>
-        <span className={`flex-1 whitespace-pre-wrap break-all leading-relaxed font-light group-hover:text-white transition-colors text-[12.5px] line-clamp-1
-          ${log.type === 'SUCCESS' ? 'text-green-400' :
-            log.type === 'WARN' ? 'text-yellow-400/80' : 
-            log.type === 'ERROR' ? 'text-red-400' :
-            'text-white/70'
-          }
-        `}>{log.message}</span>
+
+        {tunnelLabel && (
+          <span
+            title={tunnelLabel}
+            className="shrink-0 max-w-25 truncate rounded-sm border border-(--border) bg-(--surface-card) px-1.5 text-[11px] text-(--text-secondary)"
+          >
+            {tunnelLabel}
+          </span>
+        )}
+
+        <span
+          className={cn(
+            "flex-1 min-w-0 whitespace-pre-wrap wrap-break-word select-text",
+            log.type === "ERROR"
+              ? "text-(--danger-text)"
+              : log.type === "WARN"
+                ? "text-(--warning-text)"
+                : log.type === "SUCCESS"
+                  ? "text-(--success-text)"
+                  : "text-(--text-primary)",
+          )}
+        >
+          {log.message}
+        </span>
+
         {hasDetails && (
-          <span className="shrink-0 text-white/30 ml-2">
-             {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          <span className="shrink-0 text-(--text-muted) mt-0.5">
+            {expanded ? (
+              <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.75} />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            )}
           </span>
         )}
       </div>
 
       {expanded && log.details && (
-        <div className="ml-[70px] mr-2 mb-3 mt-1 p-3 rounded-lg bg-black/40 border border-white/5 animate-in slide-in-from-top-2 fade-in duration-200">
-          <div className="flex justify-between items-start mb-3 border-b border-white/5 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/10 text-white truncate max-w-[200px] sm:max-w-xs block">
-                {log.details.method} {log.details.path}
-              </span>
-            </div>
+        <div className="ms-2.5 sm:ms-[130px] me-2.5 mb-2.5 mt-1 rounded-lg border border-(--border) bg-(--surface-card) p-3 text-[12px] font-mono flex flex-col gap-3">
+          <div className="flex items-center gap-2 border-b border-(--border) pb-2">
+            <span className="font-medium text-(--text-primary)">
+              {log.details.method} {log.details.path}
+            </span>
           </div>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <h4 className="text-[10px] font-bold text-white/40 uppercase tracking-widest mb-1.5">Headers</h4>
-              <div className="bg-black/30 rounded p-2 text-[11px] font-mono text-white/70 space-y-1">
+              <p className="text-[11px] font-sans font-medium text-(--text-muted) mb-1">
+                Headers
+              </p>
+              <div className="rounded-md bg-(--surface-sunken) border border-(--border) p-2 space-y-1 text-[11px]">
                 {Object.entries(log.details.headers).map(([key, val]) => (
                   <div key={key} className="break-all">
-                    <span className="text-indigo-300">{key}:</span> {val}
+                    <span className="text-(--accent-text)">{key}:</span>{" "}
+                    <span className="text-(--text-primary)">{val}</span>
                   </div>
                 ))}
               </div>
             </div>
             {log.details.body && (
               <div>
-                <h4 className="text-[10px] font-bold text-white/40 uppercase tracking-widest mb-1.5">Body</h4>
-                <div className="bg-black/30 rounded p-2 text-[11px] font-mono text-white/70 whitespace-pre-wrap">
+                <p className="text-[11px] font-sans font-medium text-(--text-muted) mb-1">
+                  Body
+                </p>
+                <pre className="rounded-md bg-(--surface-sunken) border border-(--border) p-2 text-[11px] text-(--text-primary) whitespace-pre-wrap wrap-break-word">
                   {log.details.body}
-                </div>
+                </pre>
               </div>
             )}
           </div>

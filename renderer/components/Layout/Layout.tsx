@@ -1,29 +1,94 @@
-import { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/router";
 import { TitleBar } from "./TitleBar";
 import { Sidebar } from "./Sidebar";
-import { DynamicBackground } from "./DynamicBackground";
+import { UpdateNotification } from "../Updates/UpdateNotification";
+import { AboutDialog } from "../Settings/AboutDialog";
+import { CommandPalette, ToastViewport, cn } from "../ui";
+import { useWindowMaximized } from "../../hooks/useWindowMaximized";
 
 interface LayoutProps {
   children: ReactNode;
 }
 
-export function Layout({ children }: LayoutProps) {
-  return (
-    <div className="flex flex-col h-screen w-screen bg-(--bg-main) text-(--text-main) overflow-hidden text-xs sm:text-sm selection:bg-indigo-500/30 font-sans relative transition-colors duration-500">
-      <TitleBar />
-      <DynamicBackground />
+const ROUTE_SHORTCUTS: Record<string, string> = {
+  Digit1: "/home",
+  Digit2: "/domains",
+  Digit3: "/inspector",
+  Digit4: "/logs",
+  Digit5: "/settings",
+};
 
-      <div className="relative z-10 flex flex-col md:flex-row w-full flex-1 p-2 gap-2 overflow-hidden">
+export function Layout({ children }: LayoutProps) {
+  const router = useRouter();
+  const isMaximized = useWindowMaximized();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      // Use physical key codes so shortcuts work on Arabic and other non-Latin layouts
+      if (e.code === "KeyK" || e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+      const route = ROUTE_SHORTCUTS[e.code];
+      if (route) {
+        e.preventDefault();
+        if (router.pathname !== route) {
+          void router.push(route);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [router]);
+
+  const isFullHeightView = router.pathname === "/inspector" || router.pathname === "/logs";
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col h-screen w-screen overflow-hidden bg-(--canvas) text-(--text-primary)",
+        !isMaximized && "rounded-[10px] border border-(--border-strong)",
+      )}
+    >
+      <TitleBar isMaximized={isMaximized} onOpenPalette={() => setPaletteOpen(true)} />
+
+      <div className="flex flex-1 min-h-0 w-full overflow-hidden">
         <Sidebar />
-        {/* Main Content Area */}
-        <main className="flex-1 bg-(--glass-bg) backdrop-blur-3xl border border-(--glass-border) rounded-xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl relative transition-all duration-500">
-          <div className="flex-1 p-4 sm:p-6 overflow-y-auto custom-scrollbar">
-            <div className="container mx-auto h-full pb-12">
+
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 bg-(--surface) overflow-hidden">
+          <UpdateNotification />
+          <div
+            className={cn(
+              "flex-1 min-h-0 w-full",
+              isFullHeightView
+                ? "overflow-hidden p-4 lg:p-5 flex flex-col"
+                : "overflow-y-auto proxlyte-scroll p-5 lg:p-6",
+            )}
+          >
+            <div
+              className={cn(
+                "w-full mx-auto",
+                isFullHeightView ? "flex-1 min-h-0 flex flex-col max-w-360" : "max-w-260 pb-8",
+              )}
+            >
               {children}
             </div>
           </div>
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
+      <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+      <ToastViewport />
     </div>
   );
 }
