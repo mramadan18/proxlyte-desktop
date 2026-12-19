@@ -11,7 +11,6 @@ interface DataPoint {
 export function TrafficChart() {
   const [data, setData] = useState<DataPoint[]>([]);
   const lastStatsRef = useRef({ dl: 0, ul: 0 });
-  const isVisibleRef = useRef(true);
 
   useEffect(() => {
     // Generate initial flat data
@@ -21,28 +20,6 @@ export function TrafficChart() {
       upload: 0,
     }));
     setData(initialData);
-
-    // Track visibility to pause updates when app is hidden/minimized
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        isVisibleRef.current = false;
-      } else {
-        // Only resume if not minimized (check in Electron apps via window blur)
-        isVisibleRef.current = document.visibilityState === "visible";
-      }
-    };
-
-    const handleBlur = () => {
-      isVisibleRef.current = false;
-    };
-
-    const handleFocus = () => {
-      isVisibleRef.current = true;
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("blur", handleBlur);
-    window.addEventListener("focus", handleFocus);
 
     let lastDownload = 0;
     let lastUpload = 0;
@@ -58,8 +35,8 @@ export function TrafficChart() {
     }
 
     const interval = setInterval(() => {
+      if (document.hidden) return;
       setData((currentData) => {
-        // Even if hidden, we still update the chart data silently (no re-render cost)
         const newData = [...currentData.slice(1)];
         const now = new Date();
         const timeLabel = `${now.getHours()}:${now.getMinutes().toString().padStart(2, "0")}:${now.getSeconds().toString().padStart(2, "0")}`;
@@ -84,9 +61,6 @@ export function TrafficChart() {
     return () => {
       clearInterval(interval);
       if (unsubscribe) unsubscribe();
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 

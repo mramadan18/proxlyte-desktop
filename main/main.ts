@@ -207,8 +207,8 @@ class ProxlyteApp {
 
   private focusMainWindow() {
     if (this.mainWindow) {
-      if (!this.mainWindow.isVisible()) this.mainWindow.show();
       if (this.mainWindow.isMinimized()) this.mainWindow.restore();
+      if (!this.mainWindow.isVisible()) this.mainWindow.show();
       this.mainWindow.focus();
     }
   }
