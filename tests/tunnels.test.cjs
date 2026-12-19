@@ -9,13 +9,25 @@ const { promisify } = require("node:util");
 const test = require("node:test");
 const ts = require("typescript");
 
-function loadTypeScript(file, overrides = {}, timers = {}) {
+function loadTypeScript(file, overrides = {}, timers = {}, cache = new Map()) {
   const full = path.join(__dirname, "..", file);
+  if (cache.has(full)) return cache.get(full).exports;
   const { outputText } = ts.transpileModule(fs.readFileSync(full, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   });
   const module = { exports: {} };
-  const localRequire = (id) => Object.hasOwn(overrides, id) ? overrides[id] : require(id);
+  cache.set(full, module);
+  const localRequire = (id) => {
+    if (Object.hasOwn(overrides, id)) return overrides[id];
+    if (id.startsWith(".")) {
+      const targetTs = path.resolve(path.dirname(full), id + ".ts");
+      if (fs.existsSync(targetTs)) {
+        const rel = path.relative(path.join(__dirname, ".."), targetTs);
+        return loadTypeScript(rel, overrides, timers, cache);
+      }
+    }
+    return require(id);
+  };
   new Function("require", "module", "exports", "setTimeout", "clearTimeout", outputText)(
     localRequire, module, module.exports, timers.setTimeout ?? setTimeout, timers.clearTimeout ?? clearTimeout,
   );

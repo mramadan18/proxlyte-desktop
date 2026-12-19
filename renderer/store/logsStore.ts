@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { dataProcessor } from "../lib/workerClient";
+import { formatClockTime } from "../workers/dataProcessorCore";
 
 export interface LogDetail {
   method: string;
@@ -23,55 +25,74 @@ const MAX_LOGS = 500;
 interface LogsState {
   logs: TunnelLog[];
   addLog: (log: TunnelLog) => void;
+  addLogsBatch: (entries: TunnelLog[]) => void;
   clearLogs: () => void;
   getCurrentTimestamp: () => string;
   setupListeners: () => () => void;
 }
 
-export const useLogsStore = create<LogsState>((set) => ({
+let clearGeneration = 0;
+
+export const useLogsStore = create<LogsState>((set, get) => ({
   logs: [],
 
   addLog: (log) =>
     set((state) => {
       const next = [...state.logs, log];
-      // Keep only the last MAX_LOGS entries and hard-cap at MAX_LOGS + 50
       if (next.length > MAX_LOGS) {
         return { logs: next.slice(next.length - MAX_LOGS) };
       }
       return { logs: next };
     }),
 
-  clearLogs: () => set({ logs: [] }),
-
-  getCurrentTimestamp: () => {
-    return new Date().toLocaleTimeString("en-US", {
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
+  addLogsBatch: (entries) => {
+    if (entries.length === 0) return;
+    set((state) => {
+      const combined = state.logs.concat(entries);
+      if (combined.length > MAX_LOGS) {
+        return { logs: combined.slice(combined.length - MAX_LOGS) };
+      }
+      return { logs: combined };
     });
   },
 
+  clearLogs: () => {
+    clearGeneration += 1;
+    set({ logs: [] });
+  },
+
+  getCurrentTimestamp: () => formatClockTime(Date.now()),
+
   setupListeners: () => {
-    if (typeof window !== "undefined" && window.api) {
-      return window.api.onTunnelLog((tunnelId: string, log: string) => {
-        set((state) => {
-          const next = [
-            ...state.logs,
-            {
-              time: state.getCurrentTimestamp(),
-              type: "INFO",
-              message: log,
-              tunnelId,
-            },
-          ];
-          if (next.length > MAX_LOGS) {
-            return { logs: next.slice(next.length - MAX_LOGS) };
-          }
-          return { logs: next };
-        });
+    if (typeof window === "undefined" || !window.api) return () => {};
+    let disposed = false;
+
+    const handleBatch = async (
+      entries: Array<{ tunnelId: string; log: string; timestamp: number }>,
+    ) => {
+      if (entries.length === 0) return;
+      const gen = clearGeneration;
+      const processed = await dataProcessor.processLogsBatch(entries);
+      if (disposed || gen !== clearGeneration) return;
+      get().addLogsBatch(processed);
+    };
+
+    if (window.api.onTunnelLogsBatch) {
+      const cleanup = window.api.onTunnelLogsBatch((entries) => {
+        void handleBatch(entries);
       });
+      return () => {
+        disposed = true;
+        cleanup();
+      };
     }
-    return () => {};
+
+    const cleanup = window.api.onTunnelLog((tunnelId, log) => {
+      void handleBatch([{ tunnelId, log, timestamp: Date.now() }]);
+    });
+    return () => {
+      disposed = true;
+      cleanup();
+    };
   },
 }));

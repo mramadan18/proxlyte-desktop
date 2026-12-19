@@ -1,19 +1,58 @@
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
+tag-prefix: "v"
 categories:
   - title: "🚀 Features"
     labels:
       - "feature"
       - "feat"
+      - "enhancement"
+  - title: "⚡ Performance & Architecture"
+    labels:
+      - "perf"
+      - "performance"
+  - title: "🔒 Security"
+    labels:
+      - "security"
   - title: "🐛 Bug Fixes"
     labels:
       - "fix"
       - "bug"
-  - title: "🧰 Maintenance"
+  - title: "🧰 Maintenance & Testing"
     labels:
       - "chore"
       - "refactor"
       - "docs"
+      - "test"
+      - "ci"
+autolabeler:
+  - label: "feat"
+    title:
+      - '/^feat(\([^)]+\))?!?:/i'
+  - label: "perf"
+    title:
+      - '/^perf(\([^)]+\))?!?:/i'
+  - label: "security"
+    title:
+      - '/^sec(urity)?(\([^)]+\))?!?:/i'
+  - label: "fix"
+    title:
+      - '/^fix(\([^)]+\))?!?:/i'
+  - label: "chore"
+    title:
+      - '/^chore(\([^)]+\))?!?:/i'
+  - label: "refactor"
+    title:
+      - '/^refactor(\([^)]+\))?!?:/i'
+  - label: "docs"
+    title:
+      - '/^docs(\([^)]+\))?!?:/i'
+  - label: "test"
+    title:
+      - '/^test(\([^)]+\))?!?:/i'
+  - label: "ci"
+    title:
+      - '/^ci(\([^)]+\))?!?:/i'
 change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
 version-resolver:
   major:
@@ -22,17 +61,23 @@ version-resolver:
   minor:
     labels:
       - "minor"
+  patch:
+    labels:
+      - "patch"
   default: patch
 template: |
-  # 🌐 Proxlyte - $RESOLVED_VERSION
+  # 🌐 Proxlyte - v$RESOLVED_VERSION
 
-  We are pleased to announce the release of **Proxlyte** $RESOLVED_VERSION, a powerful and open-source proxy server for Windows. This update focuses on stability, performance, and build automation.
+  Release **v$RESOLVED_VERSION** of **Proxlyte**, an open-source Windows desktop app for publishing local HTTP services through Cloudflare Tunnel with a built-in Traffic Inspector.
 
   ## 🚀 Direct Download Link
 
   | Operating System | File Type | Architecture | Download Link |
   | :--- | :--- | :--- | :--- |
-  | **Windows 10/11** | 🪟 Setup (.exe) | **x64 (64-bit)** | [Download Setup (.exe)](https://github.com/mramadan18/proxlyte-desktop/releases/download/v$RESOLVED_VERSION/Proxlyte-Setup-$RESOLVED_VERSION.exe) |
+  | **Windows 10/11** | 🪟 Setup (.exe) | **x64 (64-bit)** | [Download Setup (.exe)](https://github.com/$OWNER/$REPOSITORY/releases/download/v$RESOLVED_VERSION/Proxlyte-Setup-$RESOLVED_VERSION.exe) |
+
+  > [!NOTE]
+  > **Requirement:** Install `cloudflared` for Windows and add its directory to your `PATH` before publishing tunnels.
 
   ---
 
@@ -43,9 +88,9 @@ template: |
 
   ## ⚠️ Technical Information
   > [!TIP]
-  > **Automatic Updates:** If you already have the application installed, it will automatically update in the background.
-  > 
+  > **Automatic Updates:** If you already have the application installed, it will automatically check for and download updates in the background.
+  >
   > **Note on Assets:** The `.blockmap` and `.yml` files listed below are used by the application for differential updates. You do not need to download these files manually.
 
   ---
-  **Full Changelog:** [View Compare](${{ github.event.compare }})
+  **Full Changelog:** [View Compare](https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION)

@@ -1,21 +1,28 @@
 import path from "path";
-import { app, BrowserWindow, shell, crashReporter } from "electron";
+import { app, BrowserWindow, shell, crashReporter, ipcMain } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import serve from "electron-serve";
 import { createWindow } from "./helpers/create-window";
 import { WindowManager } from "./services/WindowManager";
 import { TunnelManager } from "./services/TunnelManager";
 import { TrayManager } from "./services/TrayManager";
-import Store from "electron-store";
-import { ipcMain } from "electron";
+import { AsyncStore } from "./services/AsyncStore";
 import { UpdateManager } from "./services/UpdateManager";
-
-const store = new Store();
 
 const isProd = process.env.NODE_ENV === "production";
 const devPort = process.argv[2];
 const appUrl = new URL(isProd ? "app://./home" : "http://localhost:" + devPort + "/home");
 const storeKeys = new Set(["proxlyte-settings", "proxlyte-tunnels"]);
+
+function parseSettings(raw: unknown): Record<string, unknown> {
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const settings = (parsed as { state?: { settings?: unknown } })?.state?.settings;
+    return settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function isAppUrl(url: string): boolean {
   try {
@@ -54,7 +61,11 @@ class ProxlyteApp {
   private tunnelManager: TunnelManager | null = null;
   private updateManager: UpdateManager | null = null;
   private trayManager: TrayManager | null = null;
+  private store: AsyncStore | null = null;
+  private cachedSettings: Record<string, unknown> = {};
   private hasLock = false;
+  private cleaningUp = false;
+  private cleanupDone = false;
 
   constructor() {
     app.name = "Proxlyte";
@@ -85,6 +96,18 @@ class ProxlyteApp {
   public async init() {
     if (!this.hasLock) return;
     await app.whenReady();
+    this.store = new AsyncStore({
+      filePath: path.join(app.getPath("userData"), "config.json"),
+      workerPath: path.join(import.meta.dirname, "storage-worker.js"),
+      onChange: (key, value) => {
+        if (key === "proxlyte-settings") {
+          this.cachedSettings = parseSettings(value);
+          this.tunnelManager?.syncSettings();
+        }
+      },
+    });
+    await this.store.init();
+    this.cachedSettings = parseSettings(this.store.get("proxlyte-settings"));
     this.setupGlobalHandlers();
     await this.createMainWindow();
   }
@@ -123,25 +146,25 @@ class ProxlyteApp {
       source === contents && permission === "clipboard-sanitized-write" && isAppUrl(origin));
 
     // Sub-systems
-    this.tunnelManager = new TunnelManager(this.mainWindow, this.isTrusted, (key) => {
-      const raw = store.get("proxlyte-settings");
-      try {
-        const setting: unknown = typeof raw === "string"
-          ? JSON.parse(raw)?.state?.settings?.[key]
-          : undefined;
+    this.tunnelManager = new TunnelManager(
+      this.mainWindow,
+      this.isTrusted,
+      (key) => {
+        const setting = this.cachedSettings[key];
         if (typeof setting === "boolean") return setting;
-      } catch {
-        // Fall back to defaults for a damaged settings file.
-      }
-      return key !== "captureTrafficBodies";
-    });
+        return key !== "captureTrafficBodies";
+      },
+      {
+        workerPath: path.join(import.meta.dirname, "tunnel-worker.js"),
+      },
+    );
     this.tunnelManager.registerIpcHandlers();
     WindowManager.bindWindowEvents(this.mainWindow);
     this.updateManager = new UpdateManager(this.mainWindow, this.isTrusted);
     this.trayManager = new TrayManager(
       this.mainWindow,
       this.tunnelManager,
-      store,
+      this.store!,
     );
     this.tunnelManager.onStateChange = () => this.trayManager?.rebuildMenu();
 
@@ -176,15 +199,15 @@ class ProxlyteApp {
       }
       return key;
     };
-    ipcMain.handle("store-get", (event, key) => store.get(checkStore(event, key)));
+    ipcMain.handle("store-get", (event, key) => this.store?.get(checkStore(event, key)));
     ipcMain.handle("store-set", (event, key, value) => {
       const name = checkStore(event, key);
       if (typeof value !== "string" || value.length > 1024 * 1024) {
         throw new Error("Invalid storage value.");
       }
-      store.set(name, value);
+      this.store?.set(name, value);
     });
-    ipcMain.handle("store-delete", (event, key) => store.delete(checkStore(event, key)));
+    ipcMain.handle("store-delete", (event, key) => this.store?.delete(checkStore(event, key)));
     ipcMain.handle("set-login-item", (event, openAtLogin) => {
       if (!this.isTrusted(event) || typeof openAtLogin !== "boolean") {
         throw new Error("Invalid login item request.");
@@ -199,7 +222,16 @@ class ProxlyteApp {
       await shell.openExternal(parsed.href);
     });
 
-    app.on("before-quit", () => this.cleanup());
+    app.on("before-quit", (event) => {
+      if (this.cleanupDone) return;
+      event.preventDefault();
+      if (this.cleaningUp) return;
+      this.cleaningUp = true;
+      void this.cleanupAsync().finally(() => {
+        this.cleanupDone = true;
+        app.quit();
+      });
+    });
     app.on("window-all-closed", () => {
       app.quit();
     });
@@ -213,12 +245,15 @@ class ProxlyteApp {
     }
   }
 
-  private cleanup() {
+  private async cleanupAsync() {
     if (this.trayManager) {
       this.trayManager.destroy();
     }
     if (this.tunnelManager) {
-      this.tunnelManager.cleanup();
+      await this.tunnelManager.cleanupAsync();
+    }
+    if (this.store) {
+      await this.store.destroy();
     }
   }
 }

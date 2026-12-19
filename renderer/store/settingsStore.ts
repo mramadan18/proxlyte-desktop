@@ -1,24 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { Bell, Zap, RotateCcw, Minimize2, EyeOff, Eye } from "lucide-react";
-
-const electronStorage = {
-  getItem: async (name: string): Promise<string | null> => {
-    if (typeof window === "undefined" || !window.api) return null;
-    const value = await window.api.storeGet(name);
-    return value ? value : null;
-  },
-  setItem: async (name: string, value: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) {
-      await window.api.storeSet(name, value);
-    }
-  },
-  removeItem: async (name: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) {
-      await window.api.storeDelete(name);
-    }
-  },
-};
+import { electronStorage } from "./electronStorage";
 
 export interface AppSettings {
   startOnBoot: boolean;

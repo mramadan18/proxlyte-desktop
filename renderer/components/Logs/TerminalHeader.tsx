@@ -1,13 +1,15 @@
 import { Tooltip, Button } from "@heroui/react";
 import { Copy, Trash2, Power } from "lucide-react";
+import { dataProcessor } from "../../lib/workerClient";
 import { useLogsStore } from "../../store/logsStore";
 
 export const TerminalHeader = () => {
-  const { logs, clearLogs } = useLogsStore();
+  const clearLogs = useLogsStore((state) => state.clearLogs);
 
-  const handleCopy = () => {
-    const text = logs.map((l) => `[${l.time}] ${l.type}: ${l.message}`).join("\n");
-    navigator.clipboard.writeText(text);
+  const handleCopy = async () => {
+    const logs = useLogsStore.getState().logs;
+    const text = await dataProcessor.exportLogs(logs);
+    await navigator.clipboard.writeText(text);
   };
 
   return (

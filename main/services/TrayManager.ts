@@ -7,8 +7,11 @@ import {
   clipboard,
 } from "electron";
 import path from "path";
-import Store from "electron-store";
 import { TunnelManager } from "./TunnelManager";
+
+export interface SettingsStoreLike {
+  get(key: string): unknown;
+}
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -16,13 +19,13 @@ export class TrayManager {
   private tray: Tray | null = null;
   private mainWindow: BrowserWindow;
   private tunnelManager: TunnelManager;
-  private store: Store;
+  private store: SettingsStoreLike;
   private isQuitting = false;
 
   constructor(
     mainWindow: BrowserWindow,
     tunnelManager: TunnelManager,
-    store: Store,
+    store: SettingsStoreLike,
   ) {
     this.mainWindow = mainWindow;
     this.tunnelManager = tunnelManager;

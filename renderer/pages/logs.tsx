@@ -4,7 +4,7 @@ import { TerminalHeader } from "../components/Logs/TerminalHeader";
 import { useLogsStore } from "../store/logsStore";
 
 export default function LogsPage() {
-  const { logs } = useLogsStore();
+  const logs = useLogsStore((state) => state.logs);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6 h-full min-h-[calc(100vh-5.5rem)] pb-4">

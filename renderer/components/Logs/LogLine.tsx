@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { useTunnelStore } from "../../store/tunnelStore";
@@ -18,11 +18,14 @@ interface LogLineProps {
   };
 }
 
-export const LogLine = ({ log }: LogLineProps) => {
+export const LogLine = memo(function LogLine({ log }: LogLineProps) {
   const [expanded, setExpanded] = useState(false);
-  const { tunnels } = useTunnelStore();
+  const tunnelPort = useTunnelStore((state) =>
+    log.tunnelId
+      ? state.tunnels.find((t) => t.id === log.tunnelId)?.port
+      : undefined,
+  );
   const hasDetails = !!log.details;
-  const associatedTunnel = tunnels.find((t) => t.id === log.tunnelId);
 
   return (
     <div className={`flex flex-col rounded-lg transition-all duration-300 ${hasDetails ? 'cursor-pointer hover:bg-white/5' : 'hover:bg-white/3'}`}>
@@ -31,9 +34,9 @@ export const LogLine = ({ log }: LogLineProps) => {
         onClick={() => hasDetails && setExpanded(!expanded)}
       >
         <span className="text-white/20 shrink-0 select-none font-medium text-[11.5px] w-[60px]">[{log.time}]</span>
-        {associatedTunnel && (
+        {tunnelPort && (
           <span className="shrink-0 text-fuchsia-400 bg-fuchsia-500/10 border border-fuchsia-500/20 rounded-md px-1.5 py-0.5 text-[9px] font-bold font-mono">
-            PORT {associatedTunnel.port}
+            PORT {tunnelPort}
           </span>
         )}
         <span className={`shrink-0 min-w-[65px] h-5 font-black text-[9px] tracking-widest px-2 rounded-md flex items-center justify-center uppercase border
@@ -94,4 +97,4 @@ export const LogLine = ({ log }: LogLineProps) => {
       )}
     </div>
   );
-};
+});

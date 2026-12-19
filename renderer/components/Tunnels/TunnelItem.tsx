@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useState, useEffect } from "react";
+import { memo, useState, useEffect } from "react";
 import { useTunnelStore, Tunnel } from "../../store/tunnelStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { normalizeDomain, parsePort } from "../../../shared/tunnelValidation";
@@ -21,20 +21,19 @@ import {
   PopoverContent,
 } from "@heroui/react";
 
-export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
-  const { settings } = useSettingsStore();
-  const { updateTunnel, removeTunnel, toggleTunnelStatus, isAuthenticated } =
-    useTunnelStore();
+const DEFAULT_PORTS = ["3000", "5173", "8000", "8080", "5000"];
+
+export const TunnelItem = memo(function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
+  const customPorts = useSettingsStore((state) => state.settings.customPorts);
+  const customDomainsSetting = useSettingsStore((state) => state.settings.customDomains);
+  const updateTunnel = useTunnelStore((state) => state.updateTunnel);
+  const removeTunnel = useTunnelStore((state) => state.removeTunnel);
+  const toggleTunnelStatus = useTunnelStore((state) => state.toggleTunnelStatus);
+  const isAuthenticated = useTunnelStore((state) => state.isAuthenticated);
 
   const [copied, setCopied] = useState(false);
   const [showPortDropdown, setShowPortDropdown] = useState(false);
-  const commonPorts = settings.customPorts || [
-    "3000",
-    "5173",
-    "8000",
-    "8080",
-    "5000",
-  ];
+  const commonPorts = customPorts || DEFAULT_PORTS;
 
   const isRunning = ["running", "starting", "reconnecting"].includes(tunnel.status);
 
@@ -50,7 +49,7 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
     }
   };
 
-  const customDomains = settings.customDomains || [];
+  const customDomains = customDomainsSetting || [];
   const validCustomDomain = Boolean(tunnel.baseDomain && customDomains.includes(tunnel.baseDomain) &&
     normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join(".")));
   const router = useRouter();
@@ -338,4 +337,4 @@ export function TunnelItem({ tunnel }: { tunnel: Tunnel }) {
       )}
     </div>
   );
-}
+});

@@ -4,7 +4,8 @@ import { TunnelItem } from "../components/Tunnels/TunnelItem";
 import { Plus, Link as LinkIcon } from "lucide-react";
 
 export default function HomePage() {
-  const { tunnels, addTunnel } = useTunnelStore();
+  const tunnels = useTunnelStore((state) => state.tunnels);
+  const addTunnel = useTunnelStore((state) => state.addTunnel);
   const activeCount = tunnels.filter((t) => t.status === "running" || t.status === "starting").length;
 
   return (

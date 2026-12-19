@@ -7,16 +7,18 @@ import { useState, useEffect } from "react";
 import { useSettingsStore } from "../../store/settingsStore";
 
 export function Sidebar() {
-  const { tunnels } = useTunnelStore();
-  const { settings } = useSettingsStore();
+  const isAnyTunnelRunning = useTunnelStore((state) =>
+    state.tunnels.some((t) => t.status === "running"),
+  );
+  const theme = useSettingsStore((state) => state.settings.theme);
+  const darkMode = useSettingsStore((state) => state.settings.darkMode);
   const router = useRouter();
   const [logoSrc, setLogoSrc] = useState("/images/logo-with-bg.png");
 
-  const isAnyTunnelRunning = tunnels.some((t) => t.status === "running");
   const overallStatus = isAnyTunnelRunning ? "running" : "stopped";
 
   useEffect(() => {
-    const currentTheme = settings.theme || (settings.darkMode === false ? "light" : "dark");
+    const currentTheme = theme || (darkMode === false ? "light" : "dark");
     let isLight = false;
     if (currentTheme === "system") {
       isLight = !window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -24,7 +26,7 @@ export function Sidebar() {
       isLight = currentTheme === "light";
     }
     setLogoSrc(isLight ? "/images/logo-with-bg-light.png" : "/images/logo-with-bg.png");
-  }, [settings.theme, settings.darkMode]);
+  }, [theme, darkMode]);
 
   const tabs = [
     { id: "dashboard", label: "Tunnels", icon: Network, href: "/home" },

@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { memo, useState, useEffect, useRef } from "react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { useTunnelStore } from "../../store/tunnelStore";
+import { formatClockTime } from "../../workers/dataProcessorCore";
 
 interface DataPoint {
   time: string;
@@ -8,54 +9,44 @@ interface DataPoint {
   upload: number; // kbps
 }
 
-export function TrafficChart() {
-  const [data, setData] = useState<DataPoint[]>([]);
-  const lastStatsRef = useRef({ dl: 0, ul: 0 });
-
-  useEffect(() => {
-    // Generate initial flat data
-    const initialData = Array.from({ length: 15 }).map(() => ({
+export const TrafficChart = memo(function TrafficChart() {
+  const [data, setData] = useState<DataPoint[]>(() =>
+    Array.from({ length: 15 }, () => ({
       time: "",
       download: 0,
       upload: 0,
-    }));
-    setData(initialData);
+    })),
+  );
+  const [liveStats, setLiveStats] = useState({ dl: 0, ul: 0 });
+  const lastStatsRef = useRef({ dl: 0, ul: 0 });
 
-    let lastDownload = 0;
-    let lastUpload = 0;
-
-    // Listen to real-time traffic data from electron
+  useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     if (typeof window !== "undefined" && window.api && window.api.onTrafficData) {
       unsubscribe = window.api.onTrafficData((download, upload) => {
-        lastDownload = Math.round(download);
-        lastUpload = Math.round(upload);
-        lastStatsRef.current = { dl: lastDownload, ul: lastUpload };
+        lastStatsRef.current = {
+          dl: Math.round(download),
+          ul: Math.round(upload),
+        };
       });
     }
 
     const interval = setInterval(() => {
       if (document.hidden) return;
-      setData((currentData) => {
-        const newData = [...currentData.slice(1)];
-        const now = new Date();
-        const timeLabel = `${now.getHours()}:${now.getMinutes().toString().padStart(2, "0")}:${now.getSeconds().toString().padStart(2, "0")}`;
-
-        const isRunning = useTunnelStore.getState().tunnels.some(
-          (t) => t.status === "running",
-        );
-
-        if (isRunning) {
-          newData.push({
-            time: timeLabel,
-            download: lastStatsRef.current.dl,
-            upload: lastStatsRef.current.ul,
-          });
-        } else {
-          newData.push({ time: timeLabel, download: 0, upload: 0 });
-        }
-        return newData;
-      });
+      const isTunnelLive = useTunnelStore
+        .getState()
+        .tunnels.some((t) => t.status === "running");
+      const nextStats = isTunnelLive ? lastStatsRef.current : { dl: 0, ul: 0 };
+      setLiveStats(nextStats);
+      const timeLabel = formatClockTime(Date.now());
+      setData((currentData) => [
+        ...currentData.slice(1),
+        {
+          time: timeLabel,
+          download: nextStats.dl,
+          upload: nextStats.ul,
+        },
+      ]);
     }, 1000);
 
     return () => {
@@ -64,8 +55,8 @@ export function TrafficChart() {
     };
   }, []);
 
-  const isRunning = useTunnelStore().tunnels.some(
-    (t) => t.status === "running" || t.status === "starting",
+  const isRunning = useTunnelStore((state) =>
+    state.tunnels.some((t) => t.status === "running" || t.status === "starting"),
   );
 
   return (
@@ -99,7 +90,7 @@ export function TrafficChart() {
             Down
           </span>
           <span className="text-[11px] font-extrabold text-emerald-400 truncate">
-            ↓ {lastStatsRef.current.dl}
+            ↓ {liveStats.dl}
           </span>
         </div>
         <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-lg px-2 py-1 flex flex-col justify-center min-w-0">
@@ -107,7 +98,7 @@ export function TrafficChart() {
             Up
           </span>
           <span className="text-[11px] font-extrabold text-indigo-400 truncate">
-            ↑ {lastStatsRef.current.ul}
+            ↑ {liveStats.ul}
           </span>
         </div>
       </div>
@@ -166,4 +157,4 @@ export function TrafficChart() {
       </div>
     </div>
   );
-}
+});

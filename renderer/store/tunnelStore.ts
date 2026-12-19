@@ -1,20 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { normalizeDomain, parsePort } from "../../shared/tunnelValidation";
-
-const electronStorage = {
-  getItem: async (name: string): Promise<string | null> => {
-    if (typeof window === "undefined" || !window.api) return null;
-    const value = await window.api.storeGet(name);
-    return typeof value === "string" ? value : null;
-  },
-  setItem: async (name: string, value: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) await window.api.storeSet(name, value);
-  },
-  removeItem: async (name: string): Promise<void> => {
-    if (typeof window !== "undefined" && window.api) await window.api.storeDelete(name);
-  },
-};
+import { electronStorage } from "./electronStorage";
 
 export interface Tunnel {
   id: string;

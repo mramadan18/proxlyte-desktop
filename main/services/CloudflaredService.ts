@@ -6,40 +6,105 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { app } from "electron";
+import electron from "electron";
+import type { CloudflaredRuntimeConfig } from "../workers/tunnelProtocol";
 
 const runFile = promisify(execFile);
 const cloudflaredDir = path.join(os.homedir(), ".cloudflared");
 const tunnelUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 export class CloudflaredService {
-  private static getCommand(): string {
-    const binary = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
-    if (app.isPackaged) {
-      const bundled = path.join(process.resourcesPath, "bin", binary);
-      if (existsSync(bundled)) return bundled;
-    }
-    if (process.platform !== "win32") return binary;
+  private static runtimeConfig: CloudflaredRuntimeConfig | null = null;
+  private static cachedCommand: string | null = null;
 
-    // Resolve only absolute PATH entries. Never search the Windows working directory.
-    for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
-      const directory = entry.replace(/^"|"$/g, "");
-      if (!path.isAbsolute(directory)) continue;
-      const candidate = path.join(directory, binary);
-      if (existsSync(candidate)) return candidate;
+  public static configure(config: CloudflaredRuntimeConfig) {
+    this.runtimeConfig = config;
+    this.cachedCommand = null;
+  }
+
+  private static getRuntimeConfig(): CloudflaredRuntimeConfig {
+    if (this.runtimeConfig) return this.runtimeConfig;
+    const app = electron?.app;
+    return {
+      isPackaged: Boolean(app?.isPackaged),
+      resourcesPath: process.resourcesPath,
+      userDataPath: typeof app?.getPath === "function" ? app.getPath("userData") : process.cwd(),
+    };
+  }
+
+  private static getCandidatePaths(): { binary: string; candidates: string[] } {
+    const binary = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
+    const candidates: string[] = [];
+    const { isPackaged, resourcesPath } = this.getRuntimeConfig();
+    if (isPackaged && resourcesPath) {
+      candidates.push(path.join(resourcesPath, "bin", binary));
+    }
+    if (process.platform === "win32") {
+      // Resolve only absolute PATH entries. Never search the Windows working directory.
+      for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+        const directory = entry.replace(/^"|"$/g, "");
+        if (!path.isAbsolute(directory)) continue;
+        candidates.push(path.join(directory, binary));
+      }
+    }
+    return { binary, candidates };
+  }
+
+  private static async resolveCommandAsync(): Promise<string> {
+    if (this.cachedCommand) return this.cachedCommand;
+    const { binary, candidates } = this.getCandidatePaths();
+    for (const candidate of candidates) {
+      try {
+        await access(candidate);
+        this.cachedCommand = candidate;
+        return candidate;
+      } catch {
+        // Continue checking remaining PATH entries.
+      }
+    }
+    if (process.platform !== "win32") {
+      this.cachedCommand = binary;
+      return binary;
+    }
+    throw new Error("cloudflared.exe is missing. Install it and add its directory to PATH.");
+  }
+
+  private static getCommand(): string {
+    if (this.cachedCommand) return this.cachedCommand;
+    const { binary, candidates } = this.getCandidatePaths();
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) {
+        this.cachedCommand = candidate;
+        return candidate;
+      }
+    }
+    if (process.platform !== "win32") {
+      this.cachedCommand = binary;
+      return binary;
     }
     throw new Error("cloudflared.exe is missing. Install it and add its directory to PATH.");
   }
 
   private static async command(args: string[], signal?: AbortSignal, timeout = 30_000) {
-    return runFile(this.getCommand(), args, { signal, timeout, windowsHide: true });
+    const executable = await this.resolveCommandAsync().catch(() => this.getCommand());
+    return runFile(executable, args, { signal, timeout, windowsHide: true });
   }
 
   public static isAuthenticated(): boolean {
     return existsSync(path.join(cloudflaredDir, "cert.pem"));
   }
 
+  public static async checkAuthAsync(): Promise<boolean> {
+    try {
+      await access(path.join(cloudflaredDir, "cert.pem"));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public static async checkInstallation(): Promise<boolean> {
+    this.cachedCommand = null;
     try {
       await this.command(["--version"], undefined, 5000);
       return true;
@@ -51,7 +116,7 @@ export class CloudflaredService {
   public static async login(signal: AbortSignal): Promise<boolean> {
     try {
       await this.command(["tunnel", "login"], signal, 300_000);
-      return this.isAuthenticated();
+      return await this.checkAuthAsync();
     } catch {
       return false;
     }
@@ -101,7 +166,7 @@ export class CloudflaredService {
       throw new Error("Could not configure DNS for " + domain + ". Check the zone and existing records in Cloudflare.");
     });
 
-    const configDir = path.join(app.getPath("userData"), "tunnels");
+    const configDir = path.join(this.getRuntimeConfig().userDataPath, "tunnels");
     await mkdir(configDir, { recursive: true });
     const config = path.join(configDir, domainKey + ".yml");
     await writeFile(config, JSON.stringify({
@@ -150,7 +215,12 @@ export class CloudflaredService {
       for (const input of [child.stdout, child.stderr]) {
         createInterface({ input, crlfDelay: Infinity }).on("line", parseLine);
       }
-      child.on("error", (error) => { failure = error; });
+      child.on("error", (error) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          this.cachedCommand = null;
+        }
+        failure = error;
+      });
       child.once("close", (code, exitSignal) => {
         if (signal.aborted) resolve();
         else reject(failure ?? new Error("cloudflared exited (" + (code ?? exitSignal) + ")."));

@@ -54,10 +54,36 @@ const api = {
     return () => ipcRenderer.removeListener("tunnel-state", handler);
   },
   onTunnelLog: (callback: (tunnelId: string, log: string) => void) => {
-    const handler = (_event: any, tunnelId: string, log: string) =>
+    const singleHandler = (_event: unknown, tunnelId: string, log: string) =>
       callback(tunnelId, log);
-    ipcRenderer.on("tunnel-log", handler);
-    return () => ipcRenderer.removeListener("tunnel-log", handler);
+    const batchHandler = (
+      _event: unknown,
+      logs: Array<{ tunnelId: string; log: string; timestamp?: number }>,
+    ) => {
+      for (const entry of logs) callback(entry.tunnelId, entry.log);
+    };
+    ipcRenderer.on("tunnel-log", singleHandler);
+    ipcRenderer.on("tunnel-logs-batch", batchHandler);
+    return () => {
+      ipcRenderer.removeListener("tunnel-log", singleHandler);
+      ipcRenderer.removeListener("tunnel-logs-batch", batchHandler);
+    };
+  },
+  onTunnelLogsBatch: (
+    callback: (logs: Array<{ tunnelId: string; log: string; timestamp: number }>) => void,
+  ) => {
+    const batchHandler = (
+      _event: unknown,
+      logs: Array<{ tunnelId: string; log: string; timestamp: number }>,
+    ) => callback(logs);
+    const singleHandler = (_event: unknown, tunnelId: string, log: string) =>
+      callback([{ tunnelId, log, timestamp: Date.now() }]);
+    ipcRenderer.on("tunnel-logs-batch", batchHandler);
+    ipcRenderer.on("tunnel-log", singleHandler);
+    return () => {
+      ipcRenderer.removeListener("tunnel-logs-batch", batchHandler);
+      ipcRenderer.removeListener("tunnel-log", singleHandler);
+    };
   },
   onTunnelError: (callback: (tunnelId: string, error: string) => void) => {
     const handler = (_event: any, tunnelId: string, error: string) =>
@@ -78,9 +104,26 @@ const api = {
     return () => ipcRenderer.removeListener("traffic-data", handler);
   },
   onTrafficRequest: (callback: (log: any) => void) => {
-    const handler = (_event: any, log: any) => callback(log);
-    ipcRenderer.on("traffic-request-logged", handler);
-    return () => ipcRenderer.removeListener("traffic-request-logged", handler);
+    const singleHandler = (_event: unknown, log: any) => callback(log);
+    const batchHandler = (_event: unknown, logs: any[]) => {
+      for (const log of logs) callback(log);
+    };
+    ipcRenderer.on("traffic-request-logged", singleHandler);
+    ipcRenderer.on("traffic-requests-batch", batchHandler);
+    return () => {
+      ipcRenderer.removeListener("traffic-request-logged", singleHandler);
+      ipcRenderer.removeListener("traffic-requests-batch", batchHandler);
+    };
+  },
+  onTrafficRequestsBatch: (callback: (logs: any[]) => void) => {
+    const batchHandler = (_event: unknown, logs: any[]) => callback(logs);
+    const singleHandler = (_event: unknown, log: any) => callback([log]);
+    ipcRenderer.on("traffic-requests-batch", batchHandler);
+    ipcRenderer.on("traffic-request-logged", singleHandler);
+    return () => {
+      ipcRenderer.removeListener("traffic-requests-batch", batchHandler);
+      ipcRenderer.removeListener("traffic-request-logged", singleHandler);
+    };
   },
 
   // Storage & System
