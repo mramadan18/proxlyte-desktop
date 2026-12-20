@@ -5,9 +5,20 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
 } from "electron";
 import path from "path";
 import { TunnelManager } from "./TunnelManager";
+import { WindowManager } from "./WindowManager";
+import { normalizeDomain, parsePort } from "../../shared/tunnelValidation";
+
+interface SavedTunnel {
+  id: string;
+  port: string;
+  domainType: "random" | "custom";
+  subdomain: string;
+  baseDomain: string;
+}
 
 export interface SettingsStoreLike {
   get(key: string): unknown;
@@ -21,6 +32,7 @@ export class TrayManager {
   private tunnelManager: TunnelManager;
   private store: SettingsStoreLike;
   private isQuitting = false;
+  private starting = new Set<string>();
 
   constructor(
     mainWindow: BrowserWindow,
@@ -101,14 +113,45 @@ export class TrayManager {
   }
 
   private showWindow() {
-    if (this.mainWindow) {
-      if (this.mainWindow.isMinimized()) {
-        this.mainWindow.restore();
+    WindowManager.show(this.mainWindow);
+  }
+
+  private savedTunnels(): SavedTunnel[] {
+    try {
+      const raw = this.store.get("proxlyte-tunnels");
+      const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const tunnels = (data as { state?: { tunnels?: unknown } })?.state?.tunnels;
+      if (!Array.isArray(tunnels)) return [];
+      return tunnels.filter((t): t is SavedTunnel =>
+        t && typeof t.id === "string" && typeof t.port === "string" &&
+        (t.domainType === "random" || t.domainType === "custom") &&
+        typeof t.subdomain === "string" && typeof t.baseDomain === "string");
+    } catch {
+      return [];
+    }
+  }
+
+  private async startSavedTunnel(tunnel: SavedTunnel) {
+    if (this.starting.has(tunnel.id) || this.tunnelManager.getActiveTunnelsInfo().some((t) => t.id === tunnel.id)) return;
+    this.starting.add(tunnel.id);
+    this.rebuildMenu();
+    try {
+      const port = parsePort(tunnel.port);
+      if (!port) throw new Error("Enter a valid port between 1 and 65535 in the app.");
+      if (tunnel.domainType === "custom") {
+        const domain = normalizeDomain([tunnel.subdomain, tunnel.baseDomain].filter(Boolean).join("."));
+        if (!domain) throw new Error("Configure a valid custom hostname in the app.");
+        await this.tunnelManager.startCustomTunnel(tunnel.id, port, domain);
+      } else {
+        await this.tunnelManager.startQuickTunnel(tunnel.id, port);
       }
-      if (!this.mainWindow.isVisible()) {
-        this.mainWindow.show();
-      }
-      this.mainWindow.focus();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showWindow();
+      dialog.showErrorBox("Could not start tunnel", message);
+    } finally {
+      this.starting.delete(tunnel.id);
+      this.rebuildMenu();
     }
   }
 
@@ -133,9 +176,9 @@ export class TrayManager {
     }
 
     // ── Build Tunnel Submenu Items ──────────────────────────────────
-    const tunnelMenuItems: Electron.MenuItemConstructorOptions[] = tunnels.map(
+    const activeItems: Electron.MenuItemConstructorOptions[] = tunnels.map(
       (t) => ({
-        label: `▶ port ${t.port} → ${t.url || (t.status === "reconnecting" ? "Reconnecting..." : "Starting...")}`,
+        label: `Port ${t.port} - ${t.status === "running" ? "Running" : t.status === "reconnecting" ? "Reconnecting" : "Starting"}`,
         submenu: [
           {
             label: "Copy URL",
@@ -154,6 +197,17 @@ export class TrayManager {
         ],
       }),
     );
+    const activeIds = new Set(tunnels.map((t) => t.id));
+    const stoppedItems: Electron.MenuItemConstructorOptions[] = this.savedTunnels()
+      .filter((t) => !activeIds.has(t.id))
+      .map((t) => ({
+        label: `Port ${t.port || "?"} - ${this.starting.has(t.id) ? "Starting" : "Stopped"}`,
+        submenu: [{
+          label: this.starting.has(t.id) ? "Starting..." : "Start Tunnel",
+          enabled: !this.starting.has(t.id),
+          click: () => void this.startSavedTunnel(t),
+        }],
+      }));
 
     // ── Assemble Full Menu ──────────────────────────────────────────
     const template: Electron.MenuItemConstructorOptions[] = [
@@ -169,7 +223,8 @@ export class TrayManager {
           enabled: false,
         },
         { type: "separator" },
-        ...tunnelMenuItems,
+        ...activeItems,
+        ...stoppedItems,
         { type: "separator" },
         {
           label: "⛔ Stop All Tunnels",
@@ -184,6 +239,8 @@ export class TrayManager {
       template.push(
         { label: "No active tunnels", enabled: false },
         { type: "separator" },
+        ...stoppedItems,
+        ...(stoppedItems.length ? [{ type: "separator" as const }] : []),
       );
     }
 

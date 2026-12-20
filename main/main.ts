@@ -119,6 +119,7 @@ class ProxlyteApp {
           this.cachedSettings = parseSettings(value);
           this.tunnelManager?.syncSettings();
         }
+        if (key === "proxlyte-tunnels") this.trayManager?.rebuildMenu();
       },
     });
     await this.store.init();
@@ -136,7 +137,10 @@ class ProxlyteApp {
       center: true,
       frame: false,
       show: false,
-      transparent: true,
+      // The workspace is opaque. Avoid Windows layered-window hit testing and
+      // composition issues from a transparent frameless BrowserWindow.
+      transparent: false,
+      backgroundColor: "#0c0e10",
       icon: isProd
         ? path.join(app.getAppPath(), "resources", "icon.ico")
         : path.join(process.cwd(), "resources", "icon.ico"),
@@ -302,11 +306,7 @@ class ProxlyteApp {
   }
 
   private focusMainWindow() {
-    if (this.mainWindow) {
-      if (this.mainWindow.isMinimized()) this.mainWindow.restore();
-      if (!this.mainWindow.isVisible()) this.mainWindow.show();
-      this.mainWindow.focus();
-    }
+    if (this.mainWindow) WindowManager.show(this.mainWindow);
   }
 
   private async cleanupAsync() {

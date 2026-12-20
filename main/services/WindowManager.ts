@@ -2,6 +2,15 @@ import { ipcMain, BrowserWindow } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 
 export class WindowManager {
+  public static show(win: BrowserWindow) {
+    if (win.isDestroyed()) return;
+    // On Windows restore() can make a hidden, minimized HWND visible while
+    // Chromium still considers the page hidden. Let show() resume painting first.
+    if (!win.isVisible()) win.show();
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+
   public static setupHandlers(isTrusted: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean) {
     ipcMain.on("window-minimize", (event) => {
       if (!isTrusted(event)) return;

@@ -1,15 +1,14 @@
 import { useRouter } from "next/router";
-import { ArrowDownCircle, Copy, Download, Minus, Search, Square, X } from "lucide-react";
+import { ArrowDownCircle, Copy, Download, Minus, Square, X } from "lucide-react";
 import { useTunnelStore } from "../../store/tunnelStore";
 import { useUpdateStore } from "../../store/useUpdateStore";
-import { Kbd, ProxlyteMark, StatusDot } from "../ui";
+import { ProxlyteMark, StatusDot } from "../ui";
 
 interface TitleBarProps {
   isMaximized: boolean;
-  onOpenPalette: () => void;
 }
 
-export function TitleBar({ isMaximized, onOpenPalette }: TitleBarProps) {
+export function TitleBar({ isMaximized }: TitleBarProps) {
   const router = useRouter();
   const liveCount = useTunnelStore(
     (state) => state.tunnels.filter((t) => t.status === "running").length,
@@ -34,8 +33,9 @@ export function TitleBar({ isMaximized, onOpenPalette }: TitleBarProps) {
         : "Idle";
 
   return (
-    <header className="flex items-center justify-between h-9 w-full shrink-0 border-b border-(--border) bg-(--canvas) select-none [-webkit-app-region:drag]">
-      <div className="flex items-center gap-3 ps-3.5 min-w-0">
+    <header className="relative flex items-center justify-between h-9 w-full shrink-0 border-b border-(--border) bg-(--canvas) select-none [-webkit-app-region:no-drag]">
+      <div aria-hidden="true" className="absolute inset-0 [-webkit-app-region:drag]" />
+      <div className="relative pointer-events-none flex items-center gap-3 ps-3.5 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <ProxlyteMark className="w-4 h-4 text-(--text-primary)" />
           <span className="text-[13px] font-semibold tracking-normal text-(--text-primary) leading-none">
@@ -54,7 +54,7 @@ export function TitleBar({ isMaximized, onOpenPalette }: TitleBarProps) {
         )}
       </div>
 
-      <div className="flex items-center h-full [-webkit-app-region:no-drag]">
+      <div className="relative flex items-center h-full [-webkit-app-region:no-drag]">
         {/* Quiet update download / restart indicator in the TitleBar */}
         {(updateStatus === "available" || updateStatus === "downloading") && (
           <button
@@ -88,19 +88,6 @@ export function TitleBar({ isMaximized, onOpenPalette }: TitleBarProps) {
             <span className="sm:hidden">Update</span>
           </button>
         )}
-
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          aria-label="Open command palette"
-          className="me-2 flex h-6 items-center gap-2 rounded-md border border-(--border) bg-(--surface) px-2 text-[11px] text-(--text-muted) hover:text-(--text-primary) hover:border-(--border-strong) transition-colors duration-150 cursor-pointer"
-        >
-          <Search className="w-3 h-3" strokeWidth={1.75} />
-          <span className="hidden sm:inline">Commands</span>
-          <Kbd className="border-0 bg-transparent px-0 py-0 text-[11px] text-(--text-muted)">
-            Ctrl+K
-          </Kbd>
-        </button>
 
         <button
           type="button"

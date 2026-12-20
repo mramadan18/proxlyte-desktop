@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type PointerEventHandler } from "react";
 import { ListBox, Popover } from "@heroui/react";
 import {
   Activity,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ExternalLink,
   Globe,
+  GripVertical,
   Play,
   Square,
   Terminal,
@@ -34,9 +35,11 @@ const DEFAULT_PORTS = ["3000", "5173", "8000", "8080", "5000"];
 interface TunnelItemProps {
   tunnel: Tunnel;
   index: number;
+  onDragPointerDown: PointerEventHandler<HTMLButtonElement>;
+  onMove: (direction: -1 | 1) => void;
 }
 
-export const TunnelItem = memo(function TunnelItem({ tunnel, index }: TunnelItemProps) {
+export const TunnelItem = memo(function TunnelItem({ tunnel, index, onDragPointerDown, onMove }: TunnelItemProps) {
   const router = useRouter();
   const customPorts = useSettingsStore((s) => s.settings.customPorts);
   const customDomainsSetting = useSettingsStore((s) => s.settings.customDomains);
@@ -253,6 +256,18 @@ export const TunnelItem = memo(function TunnelItem({ tunnel, index }: TunnelItem
         {/* Header: plain clear title, status, and primary action */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-(--border)">
           <div className="flex items-center gap-2.5 min-w-0">
+            <button type="button" onPointerDown={onDragPointerDown}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  onMove(event.key === "ArrowUp" ? -1 : 1);
+                }
+              }}
+              aria-label={`Reorder ${tunnel.label?.trim() || `port ${tunnel.port}`}`}
+              title="Drag to reorder; use arrow keys to move"
+              className="shrink-0 touch-none cursor-grab active:cursor-grabbing rounded text-(--text-muted) hover:text-(--text-primary)">
+              <GripVertical aria-hidden="true" className="w-4 h-4" />
+            </button>
             <StatusDot tone={statusTone} />
             <span
               className={cn(

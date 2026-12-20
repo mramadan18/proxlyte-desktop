@@ -24,6 +24,7 @@ interface TunnelState {
   restoreTunnel: (tunnel: Tunnel, index?: number) => void;
   updateTunnel: (id: string, data: Partial<Tunnel>) => void;
   removeTunnel: (id: string) => void;
+  moveTunnel: (id: string, targetId: string) => void;
   toggleTunnelStatus: (id: string) => Promise<void>;
   stopAllTunnels: () => Promise<void>;
   setupListeners: () => () => void;
@@ -77,6 +78,17 @@ export const useTunnelStore = create<TunnelState>()(
       },
       removeTunnel: (id) => {
         set((state) => ({ tunnels: state.tunnels.filter((tunnel) => tunnel.id !== id) }));
+      },
+      moveTunnel: (id, targetId) => {
+        set((state) => {
+          const from = state.tunnels.findIndex((tunnel) => tunnel.id === id);
+          const to = state.tunnels.findIndex((tunnel) => tunnel.id === targetId);
+          if (from < 0 || to < 0 || from === to) return state;
+          const tunnels = [...state.tunnels];
+          const [moved] = tunnels.splice(from, 1);
+          tunnels.splice(to, 0, moved);
+          return { tunnels };
+        });
       },
       stopAllTunnels: async () => {
         if (window.api) {

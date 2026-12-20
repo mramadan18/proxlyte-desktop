@@ -1,10 +1,24 @@
 import Head from "next/head";
 import { useMemo, useState } from "react";
+import { Reorder, useDragControls } from "framer-motion";
 import { AlertTriangle, Network, Plus, RefreshCw, Search, Square } from "lucide-react";
 import { useTunnelStore } from "../store/tunnelStore";
 import { useToastStore } from "../store/toastStore";
 import { TunnelItem } from "../components/Tunnels/TunnelItem";
 import { Button, CopyButton, EmptyState, Input } from "../components/ui";
+import type { Tunnel } from "../store/tunnelStore";
+
+function SortableTunnel({ tunnel, index, onMove }: { tunnel: Tunnel; index: number; onMove: (direction: -1 | 1) => void }) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item value={tunnel.id} dragListener={false} dragControls={controls}
+      whileDrag={{ scale: 1.015, zIndex: 10, boxShadow: "0 12px 28px rgba(0,0,0,0.24)" }}
+      transition={{ type: "spring", stiffness: 450, damping: 36 }}
+      className="relative rounded-xl list-none">
+      <TunnelItem tunnel={tunnel} index={index} onDragPointerDown={(event) => controls.start(event)} onMove={onMove} />
+    </Reorder.Item>
+  );
+}
 
 const WINGET_CMD = "winget install --id Cloudflare.cloudflared";
 
@@ -14,6 +28,7 @@ export default function HomePage() {
   const stopAllTunnels = useTunnelStore((s) => s.stopAllTunnels);
   const isCloudflaredInstalled = useTunnelStore((s) => s.isCloudflaredInstalled);
   const checkCloudflared = useTunnelStore((s) => s.checkCloudflared);
+  const moveTunnel = useTunnelStore((s) => s.moveTunnel);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [checkingCli, setCheckingCli] = useState(false);
@@ -218,15 +233,24 @@ export default function HomePage() {
           />
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {filteredTunnels.map((tunnel) => (
-            <TunnelItem
-              key={tunnel.id}
-              tunnel={tunnel}
-              index={tunnels.findIndex((t) => t.id === tunnel.id)}
-            />
+        <Reorder.Group axis="y" values={filteredTunnels.map((tunnel) => tunnel.id)}
+          onReorder={(next) => {
+            const previous = filteredTunnels.map((tunnel) => tunnel.id);
+            const changed = next.findIndex((id, index) => id !== previous[index]);
+            if (changed !== -1) moveTunnel(next[changed], previous[changed]);
+          }}
+          className="flex flex-col gap-3">
+          {filteredTunnels.map((tunnel, visibleIndex) => (
+              <SortableTunnel key={tunnel.id}
+                tunnel={tunnel}
+                index={tunnels.findIndex((t) => t.id === tunnel.id)}
+                onMove={(direction) => {
+                  const target = filteredTunnels[visibleIndex + direction];
+                  if (target) moveTunnel(tunnel.id, target.id);
+                }}
+              />
           ))}
-        </div>
+        </Reorder.Group>
       )}
     </div>
   );

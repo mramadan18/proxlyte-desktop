@@ -38,6 +38,78 @@ function loadTypeScript(file, overrides = {}, cache = new Map()) {
   return mod.exports;
 }
 
+test("showing a hidden minimized window resumes the page before restoring focus", () => {
+  const { WindowManager } = loadTypeScript("main/services/WindowManager.ts", { electron: {} });
+  let visible = false;
+  let minimized = true;
+  let painting = false;
+  const win = {
+    isDestroyed: () => false,
+    isVisible: () => visible,
+    isMinimized: () => minimized,
+    // On Windows, restore alone exposes the native window but leaves the page hidden.
+    restore() { visible = true; minimized = false; },
+    show() { visible = true; minimized = false; painting = true; },
+    focus() { assert.ok(visible && !minimized && painting); },
+  };
+  WindowManager.show(win);
+  assert.equal(painting, true);
+});
+
+test("show handles native minimization, visible windows and shutdown", () => {
+  const { WindowManager } = loadTypeScript("main/services/WindowManager.ts", { electron: {} });
+  const calls = [];
+  const win = {
+    isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => true,
+    restore: () => calls.push("restore"),
+    focus: () => calls.push("focus"),
+  };
+  WindowManager.show(win);
+  WindowManager.show({ ...win, isMinimized: () => false });
+  WindowManager.show({ isDestroyed: () => true });
+  assert.deepEqual(calls, ["restore", "focus", "focus"]);
+});
+
+test("tray lists saved stopped tunnels and starts the selected configuration", async () => {
+  let menu;
+  class FakeTray extends EventEmitter {
+    setToolTip() {}
+    setContextMenu(value) { menu = value; }
+    destroy() {}
+  }
+  const calls = [];
+  const manager = {
+    getActiveTunnelsInfo: () => [],
+    startQuickTunnel: async (...args) => { calls.push(args); return true; },
+    startCustomTunnel: async (...args) => { calls.push(args); return true; },
+  };
+  const saved = [
+    { id: "one", port: "8080", domainType: "random", subdomain: "", baseDomain: "" },
+    { id: "two", port: "3000", domainType: "custom", subdomain: "api", baseDomain: "example.com" },
+  ];
+  const electron = {
+    Tray: FakeTray,
+    Menu: { buildFromTemplate: (items) => items },
+    nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
+    app: new EventEmitter(), clipboard: {}, dialog: { showErrorBox: assert.fail },
+  };
+  const window = new EventEmitter();
+  const { TrayManager } = loadTypeScript("main/services/TrayManager.ts", {
+    electron,
+    "../../shared/tunnelValidation": require("../shared/tunnelValidation.js"),
+  });
+  new TrayManager(window, manager, { get: () => JSON.stringify({ state: { tunnels: saved } }) });
+  const first = menu.find((item) => item.label === "Port 8080 - Stopped");
+  const second = menu.find((item) => item.label === "Port 3000 - Stopped");
+  assert.ok(first && second);
+  first.submenu[0].click();
+  second.submenu[0].click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [["one", 8080], ["two", 3000, "api.example.com"]]);
+});
+
 test("AsyncStore coalesces writes in a worker_threads Worker and persists safely", async (t) => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "proxlyte-store-"));
   t.after(() => fsp.rm(dir, { recursive: true, force: true }));

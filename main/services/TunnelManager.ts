@@ -286,36 +286,15 @@ export class TunnelManager {
     );
 
     handle("start-quick-tunnel", (id, port) => {
-      const validId = validateTunnelId(id);
-      const validPort = validateTargetPort(port);
-      if (this.useWorker) {
-        return this.callWorker<boolean>({
-          type: "start-quick-tunnel",
-          tunnelId: validId,
-          port: validPort,
-        });
-      }
-      return this.engine!.startQuick(validId, validPort);
+      return this.startQuickTunnel(id, port);
     });
 
     handle("start-custom-tunnel", (id, args) => {
-      const validId = validateTunnelId(id);
       if (!args || typeof args !== "object") {
         throw new Error("Missing custom tunnel configuration.");
       }
       const { domain: input, port } = args as { domain?: unknown; port?: unknown };
-      const domain = normalizeDomain(input);
-      if (!domain) throw new Error("Enter a valid domain for the custom tunnel.");
-      const validPort = validateTargetPort(port);
-      if (this.useWorker) {
-        return this.callWorker<boolean>({
-          type: "start-custom-tunnel",
-          tunnelId: validId,
-          domain,
-          port: validPort,
-        });
-      }
-      return this.engine!.startCustom(validId, domain, validPort);
+      return this.startCustomTunnel(id, port, input);
     });
 
     handle("get-active-tunnels", () =>
@@ -360,6 +339,24 @@ export class TunnelManager {
       return Array.from(this.activeTunnels.values(), (entry) => ({ ...entry }));
     }
     return this.engine!.getActiveTunnelsInfo();
+  }
+
+  public startQuickTunnel(id: unknown, port: unknown) {
+    const tunnelId = validateTunnelId(id);
+    const validPort = validateTargetPort(port);
+    return this.useWorker
+      ? this.callWorker<boolean>({ type: "start-quick-tunnel", tunnelId, port: validPort })
+      : this.engine!.startQuick(tunnelId, validPort);
+  }
+
+  public startCustomTunnel(id: unknown, port: unknown, input: unknown) {
+    const tunnelId = validateTunnelId(id);
+    const validPort = validateTargetPort(port);
+    const domain = normalizeDomain(input);
+    if (!domain) throw new Error("Enter a valid domain for the custom tunnel.");
+    return this.useWorker
+      ? this.callWorker<boolean>({ type: "start-custom-tunnel", tunnelId, domain, port: validPort })
+      : this.engine!.startCustom(tunnelId, domain, validPort);
   }
 
   public stopTunnel(id: string) {
