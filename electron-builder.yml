@@ -11,6 +11,10 @@ files:
       - package.json
       - app
       - resources
+extraResources:
+  # Windows Explorer and the taskbar need a real file, outside app.asar.
+  - from: resources/icon.ico
+    to: proxlyte.ico
 publish:
   provider: github
   owner: mramadan18

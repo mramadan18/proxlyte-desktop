@@ -7,7 +7,7 @@ import {
   clipboard,
   dialog,
 } from "electron";
-import path from "path";
+import { getAppIconPath } from "../helpers/app-identity";
 import { TunnelManager } from "./TunnelManager";
 import { WindowManager } from "./WindowManager";
 import { normalizeDomain, parsePort } from "../../shared/tunnelValidation";
@@ -23,8 +23,6 @@ interface SavedTunnel {
 export interface SettingsStoreLike {
   get(key: string): unknown;
 }
-
-const isProd = process.env.NODE_ENV === "production";
 
 export class TrayManager {
   private tray: Tray | null = null;
@@ -54,17 +52,6 @@ export class TrayManager {
   }
 
   /**
-   * Resolves the path to the app icon.
-   * In production, icons are in process.resourcesPath.
-   * In dev, they're in the project's resources/ folder.
-   */
-  private getIconPath(): string {
-    return isProd
-      ? path.join(app.getAppPath(), "resources", "icon.ico")
-      : path.join(process.cwd(), "resources", "icon.ico");
-  }
-
-  /**
    * Reads a setting from the persisted Zustand store.
    * Zustand's persist middleware stores state as a JSON string under "proxlyte-settings".
    */
@@ -80,7 +67,7 @@ export class TrayManager {
   }
 
   private createTray() {
-    const icon = nativeImage.createFromPath(this.getIconPath());
+    const icon = nativeImage.createFromPath(getAppIconPath());
     this.tray = new Tray(icon.resize({ width: 16, height: 16 }));
     this.tray.setToolTip("Proxlyte — No active tunnels");
 

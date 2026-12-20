@@ -3,6 +3,7 @@ import { app, BrowserWindow, shell, crashReporter, ipcMain } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import serve from "electron-serve";
 import { createWindow } from "./helpers/create-window";
+import { APP_ID, getAppIconPath, migrateLegacyUserShortcuts, setWindowAppIdentity } from "./helpers/app-identity";
 import { WindowManager } from "./services/WindowManager";
 import { TunnelManager } from "./services/TunnelManager";
 import { TrayManager } from "./services/TrayManager";
@@ -84,7 +85,7 @@ class ProxlyteApp {
     app.name = "Proxlyte";
     if (process.platform === "win32") {
       app.setAppUserModelId(
-        isProd ? "com.nextspacey.proxlyte" : "com.nextspacey.proxlyte.dev",
+        isProd ? APP_ID : `${APP_ID}.dev`,
       );
     }
     this.setupEnvironment();
@@ -111,6 +112,7 @@ class ProxlyteApp {
   public async init() {
     if (!this.hasLock) return;
     await app.whenReady();
+    migrateLegacyUserShortcuts();
     this.store = new AsyncStore({
       filePath: path.join(app.getPath("userData"), "config.json"),
       workerPath: path.join(import.meta.dirname, "storage-worker.js"),
@@ -141,13 +143,12 @@ class ProxlyteApp {
       // composition issues from a transparent frameless BrowserWindow.
       transparent: false,
       backgroundColor: "#0c0e10",
-      icon: isProd
-        ? path.join(app.getAppPath(), "resources", "icon.ico")
-        : path.join(process.cwd(), "resources", "icon.ico"),
+      icon: getAppIconPath(),
       webPreferences: {
         preload: path.join(import.meta.dirname, "preload.js"),
       },
     });
+    setWindowAppIdentity(this.mainWindow);
 
     const contents = this.mainWindow.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
